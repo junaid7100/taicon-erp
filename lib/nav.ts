@@ -75,9 +75,9 @@ export const NAV: NavGroup[] = [
       { label: "Monthly view", href: "/finance/payroll/monthly", roles: ["FINANCE", "CHIEF_ADMIN"], chunk: 0 },
       { label: "Advances & deductions", href: "/finance/advances-deductions", roles: ["FINANCE", "CHIEF_ADMIN"], chunk: 0 },
       { label: "Company G&A", href: "/finance/g-and-a", roles: ["FINANCE", "CHIEF_ADMIN"], chunk: 0 },
-      { label: "Budgets", href: "/finance/budgets", roles: ["FINANCE", "CHIEF_ADMIN"], chunk: 7 },
-      { label: "Money in / out", href: "/finance/ledger", roles: ["FINANCE", "CHIEF_ADMIN"], chunk: 7 },
-      { label: "Monthly view", href: "/finance/ledger/monthly", roles: ["FINANCE", "CHIEF_ADMIN"], chunk: 7 },
+      { label: "Budgets", href: "/finance/budgets", roles: ["FINANCE", "CHIEF_ADMIN"], chunk: 0 },
+      { label: "Money in / out", href: "/finance/ledger", roles: ["FINANCE", "CHIEF_ADMIN"], chunk: 0 },
+      { label: "Monthly view", href: "/finance/ledger/monthly", roles: ["FINANCE", "CHIEF_ADMIN"], chunk: 0 },
     ],
   },
   {
@@ -85,15 +85,16 @@ export const NAV: NavGroup[] = [
     links: [
       { label: "Companies", href: "/company", roles: ALL, chunk: 0 },
       { label: "Projects", href: "/company/projects", roles: ALL, chunk: 0 },
+      { label: "Company documents", href: "/company/documents", roles: ["ADMIN", "CHIEF_ADMIN"], chunk: 0 },
     ],
   },
   {
     title: "Insight — Reports",
     links: [
       { label: "All reports", href: "/reports", roles: ALL, chunk: 8 },
-      { label: "Project P&L", href: "/reports/project-pnl", roles: ["FINANCE", "CHIEF_ADMIN"], chunk: 7 },
-      { label: "Company P&L", href: "/reports/company-pnl", roles: ["FINANCE", "CHIEF_ADMIN"], chunk: 7 },
-      { label: "Consolidated", href: "/reports/consolidated", roles: ["FINANCE", "CHIEF_ADMIN"], chunk: 7 },
+      { label: "Project P&L", href: "/reports/project-pnl", roles: ["FINANCE", "CHIEF_ADMIN"], chunk: 0 },
+      { label: "Company P&L", href: "/reports/company-pnl", roles: ["FINANCE", "CHIEF_ADMIN"], chunk: 0 },
+      { label: "Consolidated", href: "/reports/consolidated", roles: ["FINANCE", "CHIEF_ADMIN"], chunk: 0 },
     ],
   },
   {

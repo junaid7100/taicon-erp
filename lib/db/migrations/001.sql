@@ -724,3 +724,78 @@ CREATE TABLE IF NOT EXISTS structure_claims (
 CREATE INDEX IF NOT EXISTS idx_structclaim_structure ON structure_claims(structure_id);
 CREATE INDEX IF NOT EXISTS idx_structclaim_component ON structure_claims(component_id);
 CREATE INDEX IF NOT EXISTS idx_structclaim_date ON structure_claims(claim_date);
+
+-- Chunk 7 — Ledger, budgets, P&L (spec §8, §14, §4). The ledger itself
+-- is a COMPUTED VIEW (lib/ledger.ts) over the source tables — there is
+-- no ledger table, so nothing here can drift from the modules that own
+-- the money. These four tables are the only new stored data: budgets,
+-- manual money-in/out entries, external rental income, company documents.
+CREATE TABLE IF NOT EXISTS budgets (
+  id TEXT PRIMARY KEY,
+  company_id TEXT NOT NULL REFERENCES companies(id),
+  project_id TEXT REFERENCES projects(id),
+  category_id TEXT NOT NULL REFERENCES master_list_values(id),
+  month TEXT NOT NULL,
+  amount REAL NOT NULL CHECK (amount >= 0),
+  created_by_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_budget_company ON budgets(company_id);
+CREATE INDEX IF NOT EXISTS idx_budget_project ON budgets(project_id);
+CREATE INDEX IF NOT EXISTS idx_budget_category ON budgets(category_id);
+CREATE INDEX IF NOT EXISTS idx_budget_month ON budgets(month);
+
+CREATE TABLE IF NOT EXISTS manual_ledger_entries (
+  id TEXT PRIMARY KEY,
+  company_id TEXT NOT NULL REFERENCES companies(id),
+  project_id TEXT REFERENCES projects(id),
+  direction TEXT NOT NULL CHECK (direction IN ('IN','OUT')),
+  category TEXT NOT NULL,
+  amount REAL NOT NULL CHECK (amount > 0),
+  entry_date TEXT NOT NULL,
+  party TEXT,
+  reference TEXT,
+  payment_method_id TEXT REFERENCES master_list_values(id),
+  notes TEXT,
+  created_by_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_manual_company ON manual_ledger_entries(company_id);
+CREATE INDEX IF NOT EXISTS idx_manual_project ON manual_ledger_entries(project_id);
+CREATE INDEX IF NOT EXISTS idx_manual_date ON manual_ledger_entries(entry_date);
+
+CREATE TABLE IF NOT EXISTS external_rental_income (
+  id TEXT PRIMARY KEY,
+  equipment_id TEXT NOT NULL REFERENCES equipment(id),
+  rental_from TEXT NOT NULL,
+  rental_to TEXT NOT NULL,
+  amount REAL NOT NULL CHECK (amount > 0),
+  renter TEXT,
+  reference TEXT,
+  payment_method_id TEXT REFERENCES master_list_values(id),
+  notes TEXT,
+  created_by_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_extrent_equipment ON external_rental_income(equipment_id);
+CREATE INDEX IF NOT EXISTS idx_extrent_from ON external_rental_income(rental_from);
+
+CREATE TABLE IF NOT EXISTS company_documents (
+  id TEXT PRIMARY KEY,
+  company_id TEXT NOT NULL REFERENCES companies(id),
+  document_type_id TEXT NOT NULL REFERENCES master_list_values(id),
+  document_number TEXT,
+  issue_date TEXT,
+  expiry_date TEXT,
+  file_id TEXT REFERENCES file_assets(id),
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_by_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_compdoc_company ON company_documents(company_id);
+CREATE INDEX IF NOT EXISTS idx_compdoc_type ON company_documents(document_type_id);
+CREATE INDEX IF NOT EXISTS idx_compdoc_expiry ON company_documents(expiry_date);

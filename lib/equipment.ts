@@ -285,7 +285,7 @@ export function monthlyEquipmentTotals(equipmentId: string, month: string): Mont
        LEFT JOIN master_list_values s ON s.id = a.status_id
        WHERE a.equipment_id = ? AND a.work_date >= ? AND a.work_date <= ?`
     )
-    .all(equipmentId, start, end) as unknown as { status_label: string | null; status_code: string | null }[];
+    .all(equipmentId, start, end) as unknown as { work_date: string; status_label: string | null; status_code: string | null }[];
   const eq = getDb().prepare("SELECT equipment_code, registration_no FROM equipment WHERE id = ?").get(equipmentId) as
     | { equipment_code: string; registration_no: string | null }
     | undefined;
@@ -298,6 +298,29 @@ export function monthlyEquipmentTotals(equipmentId: string, month: string): Mont
     else if (cls === "DOWN") { downDays += 1; }
     else if (cls === "OFF_HIRE") { offHireDays += 1; }
   }
+  let recordedDays = rows.length;
+  // External rental (Chunk 7, spec §11): days covered by a recorded
+  // external-rental income period count as utilised, not idle. A covered
+  // day with no attendance record counts as used; a covered day recorded
+  // Idle moves from idle to used. Breakdown/maintenance and off-hire
+  // days are left alone, and external days are never billable to TAICON
+  // (the income is recorded separately as money-in by Finance).
+  const periods = externalRentalPeriods(equipmentId);
+  if (periods.length > 0) {
+    const dayClass = new Map<string, StatusClass>();
+    for (const r of rows) {
+      const cls = classifyStatus({ code: r.status_code, label: r.status_label });
+      const prev = dayClass.get(r.work_date);
+      if (!prev || cls === "USED" || (cls === "USED_NON_BILLABLE" && prev !== "USED")) dayClass.set(r.work_date, cls);
+    }
+    for (let d = new Date(`${start}T00:00:00Z`); d <= new Date(`${end}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 1)) {
+      const day = d.toISOString().slice(0, 10);
+      if (!periods.some((p) => day >= p.from && day <= p.to)) continue;
+      const cls = dayClass.get(day);
+      if (!cls) { usedDays += 1; recordedDays += 1; }
+      else if (cls === "IDLE") { idleDays -= 1; usedDays += 1; }
+    }
+  }
   const counted = usedDays + idleDays + downDays;
   return {
     equipmentId,
@@ -308,9 +331,24 @@ export function monthlyEquipmentTotals(equipmentId: string, month: string): Mont
     idleDays,
     downDays,
     offHireDays,
-    recordedDays: rows.length,
+    recordedDays,
     utilisation: counted === 0 ? null : round2((usedDays / counted) * 100),
   };
+}
+
+export interface ExternalRentalPeriod {
+  from: string; // rental_from, YYYY-MM-DD
+  to: string; // rental_to, YYYY-MM-DD
+}
+
+/** Rental periods (from–to) for which external rental income was
+ *  recorded for an equipment (Chunk 7, spec §11). Days in a period count
+ *  as utilised, not idle — see monthlyEquipmentTotals above. Returns []
+ *  when no external rental income has been recorded for the equipment. */
+export function externalRentalPeriods(equipmentId: string): ExternalRentalPeriod[] {
+  return getDb()
+    .prepare('SELECT rental_from AS "from", rental_to AS "to" FROM external_rental_income WHERE equipment_id = ? ORDER BY rental_from')
+    .all(equipmentId) as unknown as ExternalRentalPeriod[];
 }
 
 // ---------------------------------------------------------------------------

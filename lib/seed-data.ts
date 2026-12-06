@@ -582,7 +582,61 @@ export function seedInventoryData(db: SeedDatabase, now: string): void {
   }
 }
 
-// Chunk 6 structures seed (spec §13, example reproduced exactly).
+// Chunk 7 ledger seed (spec §8/§14, §4).
+// No transactions are invented — the ledger/P&L compute from the
+// Chunks 2–6 seed data. Only two budgets and one company document are
+// seeded, so the Budgets and Company Documents pages show real data:
+//   - Diesel budget SAR 1,000 for Dec 2026 (actual SAR 1,500 — over
+//     budget by SAR 500, the seeded petty-cash Diesel expense).
+//   - Grocery budget SAR 1,000 for Dec 2026 (actual SAR 800 — under
+//     budget by SAR 200, the seeded petty-cash Grocery expense).
+//   - TAICON Commercial Registration (CR) 1010123456, issued 2025-06-01,
+//     expiring 2027-06-01 (Normal — more than 30 days away in Dec 2026).
+export const TEST_LEDGER = {
+  budgets: [
+    { id: "c-budget-seed-1", category: "Diesel", month: "2026-12", amount: 1000 },
+    { id: "c-budget-seed-2", category: "Grocery", month: "2026-12", amount: 1000 },
+  ],
+  companyDocument: {
+    id: "c-compdoc-seed-1", type: "CR", number: "1010123456",
+    issue: "2025-06-01", expiry: "2027-06-01",
+  },
+} as const;
+
+/**
+ * Seed the Chunk 7 budgets and company document. Idempotent: budgets
+ * are inserted only when no budget exists yet, the document only when
+ * no company document exists yet. Called by BOTH seed paths (lib/db.ts
+ * seedIfEmpty and lib/seed.ts), after seedStructuresData, so local and
+ * live seeds agree — the same shared-source rule as Chunks 1–6.
+ */
+export function seedLedgerData(db: SeedDatabase, now: string): void {
+  const company = db.prepare("SELECT id FROM companies WHERE name = 'TAICON'").get() as { id: string } | undefined;
+  if (!company) return;
+  const mvId = (type: string, label: string): string => {
+    const row = db.prepare("SELECT id FROM master_list_values WHERE type=? AND label=?").get(type, label) as { id: string } | undefined;
+    if (!row) throw new Error(`Seed master value missing: ${type} / ${label}`);
+    return row.id;
+  };
+  const budgetCount = db.prepare("SELECT COUNT(*) AS n FROM budgets").get() as { n: number };
+  if (budgetCount.n === 0) {
+    for (const b of TEST_LEDGER.budgets) {
+      db.prepare(
+        `INSERT OR IGNORE INTO budgets (id, company_id, project_id, category_id, month, amount, created_by_id, created_at, updated_at)
+         VALUES (?, ?, NULL, ?, ?, ?, NULL, ?, ?)`
+      ).run(b.id, company.id, mvId("EXPENSE_CATEGORY", b.category), b.month, b.amount, now, now);
+    }
+  }
+  const docCount = db.prepare("SELECT COUNT(*) AS n FROM company_documents").get() as { n: number };
+  if (docCount.n === 0) {
+    const d = TEST_LEDGER.companyDocument;
+    db.prepare(
+      `INSERT OR IGNORE INTO company_documents (id, company_id, document_type_id, document_number, issue_date, expiry_date, file_id, is_active, created_by_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, NULL, 1, NULL, ?, ?)`
+    ).run(d.id, company.id, mvId("DOCUMENT_TYPE", d.type), d.number, d.issue, d.expiry, now, now);
+  }
+}
+
 // The WORK_COMPONENT Master Data weights are the configurable phase
 // weights (tonnes) — set here only where no weight is set yet, so a
 // manual change by Chief Admin in Master Data is never overwritten:

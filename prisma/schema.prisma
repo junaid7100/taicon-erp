@@ -160,6 +160,9 @@ model Company {
   inventoryItems       InventoryItem[]
   inventoryStores      InventoryStore[]
   structures           Structure[]
+  budgets              Budget[]
+  manualLedgerEntries  ManualLedgerEntry[]
+  companyDocuments     CompanyDocument[]
 
   @@map("companies")
 }
@@ -190,6 +193,8 @@ model Project {
   equipmentAttendance  EquipmentAttendance[]
   inventoryStores      InventoryStore[]
   structures           Structure[]
+  budgets              Budget[]
+  manualLedgerEntries  ManualLedgerEntry[]
 
   @@index([companyId])
   @@map("projects")
@@ -211,24 +216,28 @@ model MasterListValue {
   createdAt   DateTime       @default(now()) @map("created_at")
   updatedAt   DateTime       @updatedAt @map("updated_at")
 
-  occupationRequirements      OccupationRequirement[]  @relation("ReqOccupation")
-  documentRequirements        OccupationRequirement[]  @relation("ReqDocument")
-  employeesAsOccupation       Employee[]               @relation("EmployeeOccupation")
-  employeeDocumentsAsType     EmployeeDocument[]       @relation("DocumentTypeDocs")
-  deductionsAsType            EmployeeDeduction[]      @relation("DeductionType")
-  expensesAsCategory          Expense[]                @relation("ExpenseCategory")
-  expensesAsPaymentMethod     Expense[]                @relation("ExpensePaymentMethod")
-  expensesAsGaCategory        Expense[]                @relation("ExpenseGaCategory")
-  equipmentAsType             Equipment[]              @relation("EquipmentType")
-  equipmentAttendanceAsStatus EquipmentAttendance[]    @relation("EquipmentAttendanceStatus")
-  equipmentDocumentsAsType    EquipmentDocument[]      @relation("EquipmentDocumentType")
-  vendorPaymentsAsMethod      VendorPayment[]          @relation("VendorPaymentMethod")
-  itemsAsCategory             InventoryItem[]          @relation("InventoryItemCategory")
-  itemsAsUnit                 InventoryItem[]          @relation("InventoryItemUnit")
-  structuresAsType            Structure[]              @relation("StructureType")
-  structureComponents         StructureComponent[]     @relation("StructureComponent")
-  structureProgressComponents StructureProgressEntry[] @relation("ProgressComponent")
-  structureClaimsComponents   StructureClaim[]         @relation("ClaimComponent")
+  occupationRequirements        OccupationRequirement[]  @relation("ReqOccupation")
+  documentRequirements          OccupationRequirement[]  @relation("ReqDocument")
+  employeesAsOccupation         Employee[]               @relation("EmployeeOccupation")
+  employeeDocumentsAsType       EmployeeDocument[]       @relation("DocumentTypeDocs")
+  deductionsAsType              EmployeeDeduction[]      @relation("DeductionType")
+  expensesAsCategory            Expense[]                @relation("ExpenseCategory")
+  expensesAsPaymentMethod       Expense[]                @relation("ExpensePaymentMethod")
+  expensesAsGaCategory          Expense[]                @relation("ExpenseGaCategory")
+  equipmentAsType               Equipment[]              @relation("EquipmentType")
+  equipmentAttendanceAsStatus   EquipmentAttendance[]    @relation("EquipmentAttendanceStatus")
+  equipmentDocumentsAsType      EquipmentDocument[]      @relation("EquipmentDocumentType")
+  vendorPaymentsAsMethod        VendorPayment[]          @relation("VendorPaymentMethod")
+  itemsAsCategory               InventoryItem[]          @relation("InventoryItemCategory")
+  itemsAsUnit                   InventoryItem[]          @relation("InventoryItemUnit")
+  structuresAsType              Structure[]              @relation("StructureType")
+  structureComponents           StructureComponent[]     @relation("StructureComponent")
+  structureProgressComponents   StructureProgressEntry[] @relation("ProgressComponent")
+  structureClaimsComponents     StructureClaim[]         @relation("ClaimComponent")
+  budgetsAsCategory             Budget[]                 @relation("BudgetCategory")
+  companyDocumentsAsType        CompanyDocument[]        @relation("CompanyDocumentType")
+  manualEntriesAsPaymentMethod  ManualLedgerEntry[]      @relation("ManualEntryPaymentMethod")
+  externalRentalAsPaymentMethod ExternalRentalIncome[]   @relation("ExternalRentalPaymentMethod")
 
   @@unique([type, label])
   @@index([type, isActive])
@@ -761,11 +770,12 @@ model Equipment {
   createdAt             DateTime           @default(now()) @map("created_at")
   updatedAt             DateTime           @updatedAt @map("updated_at")
 
-  allocations EquipmentAllocation[]
-  documents   EquipmentDocument[]
-  attendance  EquipmentAttendance[]
-  timesheets  EquipmentTimesheet[]
-  deductions  VendorDeduction[]
+  allocations          EquipmentAllocation[]
+  documents            EquipmentDocument[]
+  attendance           EquipmentAttendance[]
+  timesheets           EquipmentTimesheet[]
+  deductions           VendorDeduction[]
+  externalRentalIncome ExternalRentalIncome[]
 
   @@index([companyId])
   @@index([projectId])
@@ -1290,4 +1300,121 @@ model StructureClaim {
   @@index([componentId])
   @@index([claimDate])
   @@map("structure_claims")
+}
+
+// Spec §8/§14 — Chunk 7: budgets. Finance sets a budget amount per
+// category per month, company level (projectId null) or for one project.
+// Category is an EXPENSE_CATEGORY or GA_CATEGORY master value; the
+// Budgets page compares the amount against actuals from the ledger view
+// (lib/ledger.ts budgetVsActual), never against a second copy of the
+// spending. A company-level budget covers the whole company; a
+// project budget covers only that project.
+model Budget {
+  id          String          @id @default(cuid())
+  companyId   String          @map("company_id")
+  company     Company         @relation(fields: [companyId], references: [id])
+  projectId   String?         @map("project_id")
+  project     Project?        @relation(fields: [projectId], references: [id])
+  categoryId  String          @map("category_id")
+  category    MasterListValue @relation("BudgetCategory", fields: [categoryId], references: [id])
+  month       String // YYYY-MM
+  amount      Float // SAR, budget amount for the month (≥ 0)
+  createdById String?         @map("created_by_id")
+  createdAt   DateTime        @default(now()) @map("created_at")
+  updatedAt   DateTime        @updatedAt @map("updated_at")
+
+  @@index([companyId])
+  @@index([projectId])
+  @@index([categoryId])
+  @@index([month])
+  @@map("budgets")
+}
+
+// Spec §8/§14 — Chunk 7: manual ledger entries. Finance records other
+// approved project income (or a cost that comes from no other module) as
+// a dated money-in / money-out entry, with a free-text category, party
+// and reference. Clearly marked as manual in the ledger view, audited,
+// and never edited or deleted afterwards — a wrong entry is corrected
+// with a reversing manual entry, the same rule as claims (Chunk 6).
+model ManualLedgerEntry {
+  id              String           @id @default(cuid())
+  companyId       String           @map("company_id")
+  company         Company          @relation(fields: [companyId], references: [id])
+  projectId       String?          @map("project_id")
+  project         Project?         @relation(fields: [projectId], references: [id])
+  direction       String // IN | OUT — CHECK in the DDL
+  category        String // free text, e.g. "Other approved project income"
+  amount          Float // SAR > 0
+  entryDate       DateTime         @map("entry_date") // stored as YYYY-MM-DD
+  party           String?
+  reference       String?
+  paymentMethodId String?          @map("payment_method_id")
+  paymentMethod   MasterListValue? @relation("ManualEntryPaymentMethod", fields: [paymentMethodId], references: [id])
+  notes           String?
+  createdById     String?          @map("created_by_id")
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+
+  @@index([companyId])
+  @@index([projectId])
+  @@index([entryDate])
+  @@map("manual_ledger_entries")
+}
+
+// Spec §11 — Chunk 7: external rental income. Chunk 4 left this with no
+// table: the income for renting a company asset out externally is
+// recorded here, linked by equipment, and read by the ledger as money-in.
+// Recording income for an equipment also marks the asset
+// externally-rented (equipment.external_rental = 1), and the days the
+// rental covers count as utilised, not idle — see externalRentalPeriods
+// in lib/equipment.ts. One entry covers one rental period (from–to);
+// the ledger dates the money-in event at the period start.
+model ExternalRentalIncome {
+  id              String           @id @default(cuid())
+  equipmentId     String           @map("equipment_id")
+  equipment       Equipment        @relation(fields: [equipmentId], references: [id])
+  rentalFrom      DateTime         @map("rental_from") // YYYY-MM-DD
+  rentalTo        DateTime         @map("rental_to") // YYYY-MM-DD
+  amount          Float // SAR > 0 — money in for the whole period
+  renter          String? // party renting the asset
+  reference       String?
+  paymentMethodId String?          @map("payment_method_id")
+  paymentMethod   MasterListValue? @relation("ExternalRentalPaymentMethod", fields: [paymentMethodId], references: [id])
+  notes           String?
+  createdById     String?          @map("created_by_id")
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+
+  @@index([equipmentId])
+  @@index([rentalFrom])
+  @@map("external_rental_income")
+}
+
+// Spec §4 — Chunk 7: company documents register (deferred from Chunk 1;
+// no live page existed for it). One row per document per company.
+// Document types reuse the shared DOCUMENT_TYPE master list (CR, Zakat,
+// GOSI, Saudization, Chamber, Tax, National Address, Bank, VAT + any
+// configurable future type Chief Admin adds). Expiry states reuse the
+// Chunk 1 30-day engine (lib/expiry.ts). Adding a document of a type
+// that already has an active one deactivates the old row (replacement,
+// never delete — same rule as employee documents, Chunk 1).
+model CompanyDocument {
+  id             String          @id @default(cuid())
+  companyId      String          @map("company_id")
+  company        Company         @relation(fields: [companyId], references: [id])
+  documentTypeId String          @map("document_type_id")
+  documentType   MasterListValue @relation("CompanyDocumentType", fields: [documentTypeId], references: [id])
+  documentNumber String?         @map("document_number")
+  issueDate      DateTime?       @map("issue_date")
+  expiryDate     DateTime?       @map("expiry_date")
+  fileId         String?         @map("file_id") // Chunk 0 file API
+  isActive       Boolean         @default(true) @map("is_active")
+  createdById    String?         @map("created_by_id")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+
+  @@index([companyId])
+  @@index([documentTypeId])
+  @@index([expiryDate])
+  @@map("company_documents")
 }

@@ -6,7 +6,7 @@
 //   §9.1, §16), so dropdowns are usable from day one instead of empty.
 import { getDb, cuid, nowIso } from "./db";
 import { hashPassword } from "./auth";
-import { SEED_USERS, MASTER_DATA_SEED, seedHrTestData, seedPayrollData, seedFinanceData, seedEquipmentData, seedInventoryData, seedStructuresData } from "./seed-data";
+import { SEED_USERS, MASTER_DATA_SEED, seedHrTestData, seedPayrollData, seedFinanceData, seedEquipmentData, seedInventoryData, seedStructuresData, seedLedgerData } from "./seed-data";
 
 export { SEED_USERS, MASTER_DATA_SEED };
 
@@ -74,4 +74,7 @@ export async function seed() {
   // complete / upper in progress, SAR 25,000 claimed for the base
   // portion) — same shared helper as the auto-seed.
   seedStructuresData(db, now);
+  // Chunk 7 budgets + TAICON CR company document — same shared helper
+  // as the auto-seed, so local and live seeds agree.
+  seedLedgerData(db, now);
 }

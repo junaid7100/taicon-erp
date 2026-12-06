@@ -15,7 +15,7 @@ import { mkdirSync } from "node:fs";
 import { join, dirname, isAbsolute } from "node:path";
 import { hashSync } from "bcryptjs";
 import { MIGRATION_SQL } from "./db/migration-sql";
-import { SEED_USERS, MASTER_DATA_SEED, seedHrTestData, seedPayrollData, seedFinanceData, seedEquipmentData, seedInventoryData, seedStructuresData } from "./seed-data";
+import { SEED_USERS, MASTER_DATA_SEED, seedHrTestData, seedPayrollData, seedFinanceData, seedEquipmentData, seedInventoryData, seedStructuresData, seedLedgerData } from "./seed-data";
 
 export type Role = "HR" | "FINANCE" | "ADMIN" | "CHIEF_ADMIN";
 
@@ -140,6 +140,11 @@ function seedIfEmpty(database: DatabaseSync) {
   // complete / upper in progress, SAR 25,000 claimed for the base
   // portion) — same shared helper as npm run db:seed.
   seedStructuresData(database, now);
+  // Chunk 7 budgets (Diesel / Grocery, Dec 2026) + the TAICON CR
+  // company document — same shared helper as npm run db:seed. No
+  // transactions are invented; the ledger/P&L compute from the
+  // Chunks 2–6 seed data.
+  seedLedgerData(database, now);
 }
 
 export function cuid(): string {
