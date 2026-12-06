@@ -333,11 +333,23 @@ class PgDb implements DbHandle {
   private pool: Pool;
   private ready: Promise<void>;
   constructor(url: string) {
-    this.pool = new Pool({ connectionString: url, max: 10 });
+    // max 20: the dashboard/trends endpoints now run their independent
+    // reads concurrently (Chunk 14 fix); 10 clients serialized them and
+    // each queued query paid a full remote round-trip. Neon pooled
+    // allows far more; 20 is still small.
+    this.pool = new Pool({ connectionString: url, max: 20 });
     // First query runs the seed (tables already exist via prisma db push).
     // NOTE: the seed itself runs through a handle whose statements do NOT
     // wait for `ready` — otherwise the seed would deadlock on itself.
-    this.ready = seedIfEmptyPg(this.seedHandle());
+    // The catch keeps a transient seed failure (database briefly
+    // unreachable at cold start) from poisoning this process forever:
+    // without it, the rejected `ready` promise makes every later query
+    // fail even after the database recovers. Queries still fail on their
+    // own if the database is really down; the seed retries on the next
+    // cold start (it is idempotent).
+    this.ready = seedIfEmptyPg(this.seedHandle()).catch((err) => {
+      console.error("[db] seed check failed (queries will still run):", err);
+    });
   }
   /** Handle for the seed: same pool, statements run immediately. */
   private seedHandle(): DbHandle {

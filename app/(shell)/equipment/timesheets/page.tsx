@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Card, PageHeader, btnPrimary, btnSecondary, inputCls, labelCls } from "@/components/ui";
+import { CHART, ChartCard, DonutChart } from "@/components/charts";
 
 interface Timesheet {
   equipmentId: string; equipmentCode: string | null; registrationNo: string | null;
@@ -26,6 +27,13 @@ export default function TimesheetsPage() {
   const [notice, setNotice] = useState("");
 
   const canFinance = role === "FINANCE" || role === "CHIEF_ADMIN";
+
+  // Fleet-days donut (Chunk 14 fix — the monthly view had it, this list
+  // page had no chart at all). Same figures as the table below, summed
+  // over the equipment in this month; no new fetch.
+  const fleetUsed = rows.reduce((s, t) => s + t.usedDays, 0);
+  const fleetIdle = rows.reduce((s, t) => s + t.idleDays, 0);
+  const fleetDown = rows.reduce((s, t) => s + t.downDays, 0);
 
   const load = () => {
     setLoading(true);
@@ -79,6 +87,19 @@ export default function TimesheetsPage() {
         <Card className="p-4"><p className="text-xs text-slate-500">VAT</p><p className="text-2xl font-bold text-slate-900">{sar(totals.vatTotal)}</p></Card>
         <Card className="p-4"><p className="text-xs text-slate-500">Idle expense (owned)</p><p className="text-2xl font-bold text-slate-900">{sar(totals.idleExpenseTotal)}</p></Card>
       </div>
+
+      {!loading && rows.length > 0 && (
+        <ChartCard title="Fleet days in month" subtitle={monthLabel || month} empty={fleetUsed + fleetIdle + fleetDown === 0}>
+          <DonutChart
+            centerLabel="days"
+            data={[
+              { name: "Used", value: fleetUsed, color: CHART.teal },
+              { name: "Idle", value: fleetIdle, color: CHART.amber },
+              { name: "Down", value: fleetDown, color: CHART.redLight },
+            ]}
+          />
+        </ChartCard>
+      )}
 
       <Card className="mb-5 p-4">
         {loading ? <p className="text-sm text-slate-500">Loading…</p> : rows.length === 0 ? <p className="text-sm text-slate-500">No equipment registered yet.</p> : (

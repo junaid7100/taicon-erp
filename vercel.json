@@ -1,1 +1,1 @@
-{"$schema":"https://openapi.vercel.sh/vercel.json","buildCommand":"DATABASE_URL=$NEON_DATABASE_URL_UNPOOLED npx prisma db push && npm run build","framework":"nextjs","installCommand":"npm install --legacy-peer-deps"}
+{"$schema":"https://openapi.vercel.sh/vercel.json","buildCommand":"DATABASE_URL=$NEON_DATABASE_URL_UNPOOLED npx prisma db push && npm run build","framework":"nextjs","installCommand":"npm install --legacy-peer-deps","regions":["sin1"]}

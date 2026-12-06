@@ -42,7 +42,13 @@ export async function GET(req: Request) {
 
   const out: Record<string, unknown> = { months: list };
 
+  // The three blocks are independent — run them concurrently (Chunk 14
+  // fix: they ran one after another, and the equipment/attendance loops
+  // re-fetched the same equipment/employee lists for every month).
+  const jobs: Promise<void>[] = [];
+
   if (role === "FINANCE" || role === "CHIEF_ADMIN") {
+    jobs.push((async () => {
     // Money in / out / net per month (ledger lib, same as the monthly page).
     out.money = await Promise.all(
       list.map(async (m) => {
@@ -74,14 +80,17 @@ export async function GET(req: Request) {
       const r = byMonth.get(m);
       return { month: m, label: shortLabel(m), totalNet: r ? r.total_net : 0, runs: r ? r.runs : 0, employees: r ? r.employees : 0 };
     });
+    })());
   }
 
   if (role === "ADMIN" || role === "FINANCE" || role === "CHIEF_ADMIN") {
+    jobs.push((async () => {
     // Equipment used / idle / down days per month (same timesheet math as
-    // the monthly timesheets page, summed over the fleet).
+    // the monthly timesheets page, summed over the fleet). The fleet list
+    // is fetched once, not once per month.
+    const equipment = await listEquipment(companyId ? { companyId } : {});
     out.equipment = await Promise.all(
       list.map(async (m) => {
-        const equipment = await listEquipment(companyId ? { companyId } : {});
         const rows = await Promise.all(equipment.map((e) => computeTimesheet(e.id, m)));
         const used = rows.reduce((s, r) => s + r.usedDays, 0);
         const idle = rows.reduce((s, r) => s + r.idleDays, 0);
@@ -97,20 +106,25 @@ export async function GET(req: Request) {
         };
       })
     );
+    })());
   }
 
   if (role === "HR" || role === "CHIEF_ADMIN") {
+    jobs.push((async () => {
     // Attendance present / absent days per month (same per-employee totals
-    // as the monthly attendance page, summed over the company).
+    // as the monthly attendance page, summed over the company). The
+    // company and its employee list are fetched once, not once per month.
     const company = companyId
       ? ((await getDb().prepare("SELECT id, name FROM companies WHERE id = ?").get(companyId)) as { id: string } | undefined)
       : ((await getDb().prepare("SELECT id, name FROM companies ORDER BY name LIMIT 1").get()) as { id: string } | undefined);
+    const employees = company
+      ? ((await getDb()
+          .prepare("SELECT id FROM employees WHERE company_id = ? ORDER BY employee_code")
+          .all(company.id)) as { id: string }[])
+      : [];
     out.attendance = await Promise.all(
       list.map(async (m) => {
         if (!company) return { month: m, label: shortLabel(m), present: 0, absent: 0, rate: null };
-        const employees = (await getDb()
-          .prepare("SELECT id FROM employees WHERE company_id = ? ORDER BY employee_code")
-          .all(company.id)) as { id: string }[];
         const totals = await Promise.all(
           employees.map(async (e) => {
             const base = (await getSalaryProfile(e.id))?.base_salary ?? 0;
@@ -123,7 +137,10 @@ export async function GET(req: Request) {
         return { month: m, label: shortLabel(m), present, absent, rate: counted === 0 ? null : Math.round((present / counted) * 100) };
       })
     );
+    })());
   }
+
+  await Promise.all(jobs);
 
   return json(out);
 }

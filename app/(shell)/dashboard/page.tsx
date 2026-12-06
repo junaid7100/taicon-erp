@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Card, PageHeader, Stat, Badge, LoadingCard } from "@/components/ui";
+import { Card, PageHeader, Stat, Badge, LoadingCard, btnPrimary } from "@/components/ui";
 import { ChartCard, MoneyTrendChart, PayrollTrendChart, EquipmentTrendChart, AttendanceTrendChart, DonutChart, CHART } from "@/components/charts";
 import { formatRiyadh } from "@/lib/dates";
 
@@ -52,12 +52,35 @@ export default function DashboardPage() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [trends, setTrends] = useState<Trends | null>(null);
   const [docCounts, setDocCounts] = useState<DocCounts | null>(null);
+  const [loadError, setLoadError] = useState("");
   const [today] = useState(() => new Date());
 
-  useEffect(() => {
-    fetch("/api/dashboard").then((r) => r.json()).then(setData).catch(() => {});
+  const load = () => {
+    setLoadError("");
+    // A failed or timed-out fetch must never leave the eternal skeleton
+    // (Chunk 14 fix — /api/dashboard took 75s live and the page sat on
+    // "Loading your dashboard…" forever): 30s is generous for an
+    // endpoint that should now answer in seconds; past that, show the
+    // error with a retry instead of the skeleton.
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 30000);
+    fetch("/api/dashboard", { signal: ctrl.signal })
+      .then(async (r) => {
+        if (!r.ok) throw new Error(`Dashboard failed (${r.status})`);
+        setData(await r.json());
+      })
+      .catch((e) => {
+        setLoadError(
+          e?.name === "AbortError"
+            ? "The dashboard took too long to load (over 30 seconds). Please try again."
+            : "Could not load the dashboard. Please try again."
+        );
+      })
+      .finally(() => clearTimeout(timer));
     fetch("/api/reports/trends?months=6").then((r) => (r.ok ? r.json() : null)).then((d) => d && setTrends(d)).catch(() => {});
-  }, []);
+  };
+
+  useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
 
   // Expiry donut only for the roles that may see HR documents.
   useEffect(() => {
@@ -73,8 +96,16 @@ export default function DashboardPage() {
     return (
       <div>
         <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400">{dateLine}</p>
-        <PageHeader title="Dashboard" subtitle="Loading your dashboard…" />
-        <LoadingCard lines={4} />
+        <PageHeader title="Dashboard" subtitle={loadError ? "Dashboard could not be loaded" : "Loading your dashboard…"} />
+        {loadError ? (
+          <Card className="border-red-200 bg-red-50 p-5">
+            <p className="text-sm font-medium text-red-800">{loadError}</p>
+            <p className="mt-1 text-sm text-red-700">The figures and charts below did not load. Your data is safe — this is a loading problem, not a data problem.</p>
+            <button type="button" className={`${btnPrimary} mt-3`} onClick={load}>Try again</button>
+          </Card>
+        ) : (
+          <LoadingCard lines={4} />
+        )}
       </div>
     );
   }

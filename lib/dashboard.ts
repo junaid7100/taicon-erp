@@ -120,13 +120,22 @@ async function workingEmployees(): Promise<EmployeeRow[]> {
 
 async function hrSections(month: string): Promise<DashboardSection[]> {
   const db = getDb();
-  const counts = ((await db.prepare(
-    "SELECT status, COUNT(*) AS n FROM employees GROUP BY status"
-  ).all()) as { status: string; n: number }[]).reduce<Record<string, number>>((m, r) => {
+  // Independent reads run concurrently: on a remote database each
+  // sequential round-trip costs hundreds of ms (Chunk 14 fix — the
+  // dashboard issued 132 sequential queries and took 75s live).
+  const [countRows, workingEmps, docsRows] = await Promise.all([
+    db.prepare(
+      "SELECT status, COUNT(*) AS n FROM employees GROUP BY status"
+    ).all() as Promise<{ status: string; n: number }[]>,
+    workingEmployees(),
+    db.prepare("SELECT d.*, e.full_name AS employee_name, e.employee_code AS employee_code, t.label AS document_type_label FROM employee_documents d LEFT JOIN employees e ON e.id = d.employee_id LEFT JOIN master_list_values t ON t.id = d.document_type_id WHERE d.is_active = 1").all() as Promise<Parameters<typeof withExpiry>[0][]>,
+  ]);
+  const counts = (countRows as { status: string; n: number }[]).reduce<Record<string, number>>((m, r) => {
     m[r.status] = r.n;
     return m;
   }, {});
   const working = counts.WORKING ?? 0;
+  const docs = (docsRows as Parameters<typeof withExpiry>[0][]).map(withExpiry);
   const vacation = counts.VACATION ?? 0;
   const rejoining = counts.REJOINING ?? 0;
   const exit = counts.EXIT ?? 0;
@@ -137,27 +146,32 @@ async function hrSections(month: string): Promise<DashboardSection[]> {
   const windowTo = addDays(today, -1);
   const windowFrom = addDays(today, -7);
   const windowDays = workingDays(windowFrom, windowTo);
-  const gapEmployees: { employee: EmployeeRow; missing: string[] }[] = [];
-  for (const emp of await workingEmployees()) {
-    const recorded = new Set(
-      ((await db.prepare("SELECT work_date FROM employee_attendance WHERE employee_id = ? AND work_date >= ? AND work_date <= ?").all(emp.id, windowFrom, windowTo)) as { work_date: string }[]).map((r) => r.work_date)
-    );
-    const missing = windowDays.filter((d) => !recorded.has(d));
-    if (missing.length > 0) gapEmployees.push({ employee: emp, missing });
-  }
+  const gapEmployees = (
+    await Promise.all(
+      workingEmps.map(async (emp) => {
+        const recorded = new Set(
+          ((await db.prepare("SELECT work_date FROM employee_attendance WHERE employee_id = ? AND work_date >= ? AND work_date <= ?").all(emp.id, windowFrom, windowTo)) as { work_date: string }[]).map((r) => r.work_date)
+        );
+        const missing = windowDays.filter((d) => !recorded.has(d));
+        return missing.length > 0 ? { employee: emp, missing } : null;
+      })
+    )
+  ).filter((g): g is { employee: EmployeeRow; missing: string[] } => g !== null);
   const gapDaysTotal = gapEmployees.reduce((s, g) => s + g.missing.length, 0);
 
   // --- Missing required documents (lib/hr.ts — same rule as the
   // Documents page: WORKING employees only). ---
-  const missing: { employee: EmployeeRow; labels: string[] }[] = [];
-  for (const emp of await workingEmployees()) {
-    const labels = (await missingRequiredDocuments(emp)).map((m) => m.label);
-    if (labels.length > 0) missing.push({ employee: emp, labels });
-  }
+  const missing = (
+    await Promise.all(
+      workingEmps.map(async (emp) => {
+        const labels = (await missingRequiredDocuments(emp)).map((m) => m.label);
+        return labels.length > 0 ? { employee: emp, labels } : null;
+      })
+    )
+  ).filter((m): m is { employee: EmployeeRow; labels: string[] } => m !== null);
   const missingItems = missing.reduce((s, m) => s + m.labels.length, 0);
 
   // --- Expiry alerts (30-day engine, lib/hr.ts + lib/expiry.ts). ---
-  const docs = ((await db.prepare("SELECT d.*, e.full_name AS employee_name, e.employee_code AS employee_code, t.label AS document_type_label FROM employee_documents d LEFT JOIN employees e ON e.id = d.employee_id LEFT JOIN master_list_values t ON t.id = d.document_type_id WHERE d.is_active = 1").all()) as unknown as Parameters<typeof withExpiry>[0][]).map(withExpiry);
   const byState = { expired: 0, urgent: 0, expiringSoon: 0, expiresToday: 0, normal: 0 };
   for (const d of docs) {
     if (d.state === "Expired") byState.expired += 1;
@@ -251,40 +265,44 @@ async function hrSections(month: string): Promise<DashboardSection[]> {
 async function financeSections(month: string): Promise<DashboardSection[]> {
   const db = getDb();
 
+  // Independent reads run concurrently (Chunk 14 fix — see hrSections).
+  const [allocs, exp, gandaRows, projectRows, advances, deductions, latestRun, vendors, pnl, moneyMonth] = await Promise.all([
+    listAllocations(),
+    monthlyExpenseTotals(month),
+    listExpenses({ month, kind: "ganda" }),
+    listExpenses({ month, kind: "project" }),
+    db.prepare(
+      `SELECT a.*, e.full_name AS employee_name, e.employee_code AS employee_code
+       FROM employee_advances a LEFT JOIN employees e ON e.id = a.employee_id
+       WHERE a.status != 'RECOVERED' ORDER BY a.advance_date`
+    ).all() as Promise<Record<string, unknown>[]>,
+    db.prepare(
+      `SELECT d.*, e.full_name AS employee_name, e.employee_code AS employee_code, t.label AS deduction_type_label
+       FROM employee_deductions d LEFT JOIN employees e ON e.id = d.employee_id
+       LEFT JOIN master_list_values t ON t.id = d.deduction_type_id
+       WHERE d.applied_in_run_id IS NULL ORDER BY d.deduction_date`
+    ).all() as Promise<Record<string, unknown>[]>,
+    db.prepare("SELECT r.*, c.name AS company_name FROM payroll_runs r LEFT JOIN companies c ON c.id = r.company_id ORDER BY r.year DESC, r.month DESC LIMIT 1").get() as Promise<Record<string, unknown> | undefined>,
+    listVendors(),
+    companyPnl({ month }),
+    monthlyLedger(month),
+  ]);
+
   // --- Petty cash (lib/finance.ts allocationBalance). ---
-  const allocs = await listAllocations();
   const allocated = round2(allocs.reduce((s, a) => s + a.amount, 0));
   const spent = round2(allocs.reduce((s, a) => s + a.balance.spent, 0));
   const remaining = round2(allocs.reduce((s, a) => s + a.balance.remaining, 0));
 
   // --- Expenses this month (lib/finance.ts monthlyExpenseTotals). ---
-  const exp = await monthlyExpenseTotals(month);
-  const gandaTotal = round2((await listExpenses({ month, kind: "ganda" })).reduce((s, e) => s + e.total_amount, 0));
-  const projectTotal = round2((await listExpenses({ month, kind: "project" })).reduce((s, e) => s + e.total_amount, 0));
+  const gandaTotal = round2(gandaRows.reduce((s, e) => s + e.total_amount, 0));
+  const projectTotal = round2(projectRows.reduce((s, e) => s + e.total_amount, 0));
 
   // --- Worker advances outstanding (amount − recovered). ---
-  const advances = await db
-    .prepare(
-      `SELECT a.*, e.full_name AS employee_name, e.employee_code AS employee_code
-       FROM employee_advances a LEFT JOIN employees e ON e.id = a.employee_id
-       WHERE a.status != 'RECOVERED' ORDER BY a.advance_date`
-    )
-    .all() as Record<string, unknown>[];
   const advancesOutstanding = round2(advances.reduce((s, a) => s + (Number(a.amount ?? 0) - Number(a.recovered_amount ?? 0)), 0));
-  const deductions = await db
-    .prepare(
-      `SELECT d.*, e.full_name AS employee_name, e.employee_code AS employee_code, t.label AS deduction_type_label
-       FROM employee_deductions d LEFT JOIN employees e ON e.id = d.employee_id
-       LEFT JOIN master_list_values t ON t.id = d.deduction_type_id
-       WHERE d.applied_in_run_id IS NULL ORDER BY d.deduction_date`
-    )
-    .all() as Record<string, unknown>[];
   const deductionsOpen = round2(deductions.reduce((s, d) => s + Number(d.amount ?? 0), 0));
 
   // --- Payroll: latest run (none seeded yet — the section says so). ---
-  const latestRun = await db
-    .prepare("SELECT r.*, c.name AS company_name FROM payroll_runs r LEFT JOIN companies c ON c.id = r.company_id ORDER BY r.year DESC, r.month DESC LIMIT 1")
-    .get() as Record<string, unknown> | undefined;
+  // latestRun already fetched in the batch above.
   let payrollKpis: DashboardKpi[];
   let payrollItems: DashboardItem[] | undefined;
   if (!latestRun) {
@@ -309,7 +327,7 @@ async function financeSections(month: string): Promise<DashboardSection[]> {
   }
 
   // --- Vendor balances (lib/equipment.ts vendorAccount, current month). ---
-  const vendors = await listVendors();
+  // vendors already fetched in the batch above.
   const vendorRows = await Promise.all(vendors.map(async (v) => ({ vendor: v, account: await vendorAccount(v.id, month) })));
   const vendorPayable = round2(vendorRows.reduce((s, r) => s + r.account.payable, 0));
   const vendorPaid = round2(vendorRows.reduce((s, r) => s + r.account.paid, 0));
@@ -322,8 +340,7 @@ async function financeSections(month: string): Promise<DashboardSection[]> {
   // costs 20,500, result 4,500, G&A 4,500, company result 0). An
   // unfiltered companyPnl() would also pull in the Jan 2027 advance
   // (SAR 500, dated after the current month) and read −500.
-  const pnl = await companyPnl({ month });
-  const moneyMonth = await monthlyLedger(month);
+  // pnl and moneyMonth already fetched in the batch above.
 
   return [
     {
@@ -445,29 +462,42 @@ async function financeSections(month: string): Promise<DashboardSection[]> {
 async function adminSections(month: string): Promise<DashboardSection[]> {
   const db = getDb();
 
+  // Independent reads run concurrently (Chunk 14 fix — see hrSections).
+  // getTimesheetSnapshotFor is called ONCE per equipment here (it was
+  // called twice before: once for the idle expense, once for the
+  // snapshot flags) — same values, half the queries.
+  const [equipment, stock, issues, holdings, structuresRaw, withAttendanceRow] = await Promise.all([
+    listEquipment(),
+    stockRegister(),
+    listIssues({ month }),
+    employeeHoldings(),
+    listStructures(),
+    db.prepare(
+      "SELECT COUNT(DISTINCT equipment_id) AS n FROM equipment_attendance WHERE work_date >= ? AND work_date <= ?"
+    ).get(`${month}-01`, `${month}-31`) as Promise<{ n: number }>,
+  ]);
+  const [totals, snapshotFlags, compliance, structures] = await Promise.all([
+    Promise.all(equipment.map(async (e) => ({ equipment: e, t: await monthlyEquipmentTotals(e.id, month) }))),
+    Promise.all(equipment.map((e) => getTimesheetSnapshotFor(e.id, month))),
+    Promise.all(equipment.map(async (e) => ({ equipment: e, c: await equipmentCompliance(e.id) }))),
+    Promise.all(structuresRaw.map(structureWithProgress)),
+  ]);
+  const claimedTotal = round2((await Promise.all(structures.map(async (st) => await claimTotalFor(st.id, null)))).reduce((s, x) => s + x, 0));
+
   // --- Equipment utilisation (lib/equipment.ts monthlyEquipmentTotals). ---
-  const equipment = await listEquipment();
-  const totals = await Promise.all(equipment.map(async (e) => ({ equipment: e, t: await monthlyEquipmentTotals(e.id, month) })));
   const used = totals.reduce((s, r) => s + r.t.usedDays, 0);
   const idle = totals.reduce((s, r) => s + r.t.idleDays, 0);
   const down = totals.reduce((s, r) => s + r.t.downDays, 0);
   const counted = used + idle + down;
   const utilisation = counted === 0 ? null : round2((used / counted) * 100);
-  const idleExpense = round2((await Promise.all(totals.map(async (r) => {
-    const ts = await getTimesheetSnapshotFor(r.equipment.id, month);
-    return ts ? ts.idleExpense : 0;
-  }))).reduce((s, x) => s + x, 0));
+  const idleExpense = round2(snapshotFlags.reduce((s, ts) => s + (ts ? ts.idleExpense : 0), 0));
 
   // --- Timesheets: generated snapshots vs equipment with attendance. ---
-  const withAttendance = ((await db.prepare(
-    "SELECT COUNT(DISTINCT equipment_id) AS n FROM equipment_attendance WHERE work_date >= ? AND work_date <= ?"
-  ).get(`${month}-01`, `${month}-31`)) as { n: number }).n;
-  const snapshotFlags = await Promise.all(equipment.map(async (e) => await getTimesheetSnapshotFor(e.id, month)));
+  const withAttendance = (withAttendanceRow as { n: number }).n;
   const snapshots = snapshotFlags.filter(Boolean).length;
   const missingTimesheetEquipment = equipment.filter((_, i) => !snapshotFlags[i]);
 
   // --- Compliance-document expiry (lib/equipment.ts equipmentCompliance). ---
-  const compliance = await Promise.all(equipment.map(async (e) => ({ equipment: e, c: await equipmentCompliance(e.id) })));
   const compExpired = compliance.reduce((s, r) => s + r.c.expired, 0);
   const compUrgent = compliance.reduce((s, r) => s + r.c.urgent, 0);
   const compSoon = compliance.reduce((s, r) => s + r.c.expiringSoon, 0);
@@ -479,22 +509,20 @@ async function adminSections(month: string): Promise<DashboardSection[]> {
   );
 
   // --- Stock levels + low stock (lib/inventory.ts stockRegister). ---
-  const stock = await stockRegister();
+  // stock already fetched in the batch above.
   const lowStock = stock.filter((r) => r.low_stock);
   const stockBalanceTotal = round2(stock.reduce((s, r) => s + r.balance, 0));
 
   // --- Issued items this month + employee holdings. ---
-  const issues = await listIssues({ month });
+  // issues and holdings already fetched in the batch above.
   const issuedQty = round2(issues.reduce((s, i) => s + i.quantity, 0));
-  const holdings = await employeeHoldings();
   const heldQty = round2(holdings.reduce((s, h) => s + h.held, 0));
 
   // --- Structure progress (lib/structures.ts). ---
-  const structures = await Promise.all((await listStructures()).map(structureWithProgress));
+  // structures already fetched in the batch above; claimedTotal too.
   const complete = structures.filter((s) => s.status === "COMPLETE").length;
   const partial = structures.filter((s) => s.status === "PARTIALLY_COMPLETE").length;
   const notStarted = structures.filter((s) => s.status === "NOT_STARTED").length;
-  const claimedTotal = round2((await Promise.all(structures.map(async (st) => await claimTotalFor(st.id, null)))).reduce((s, x) => s + x, 0));
 
   return [
     {
@@ -616,13 +644,28 @@ async function adminSections(month: string): Promise<DashboardSection[]> {
 
 async function chiefSections(month: string): Promise<DashboardSection[]> {
   const db = getDb();
-  const companies = await db.prepare("SELECT id, name, status FROM companies ORDER BY name").all() as { id: string; name: string; status: string }[];
-  // Month-scoped, like the Finance P&L section: the Dec 2026
-  // consolidated result is 0 (see the note in financeSections — an
-  // unfiltered roll-up would pull in the Jan 2027 advance and read −500).
-  const pnl = await companyPnl({ month });
-  const consolidated = await consolidatedPnl({ month });
-  const moneyMonth = await monthlyLedger(month);
+  const [ay, am] = month.split("-").map(Number);
+  const nextMonth = am === 12 ? `${ay + 1}-01` : `${ay}-${String(am + 1).padStart(2, "0")}`;
+  // Independent reads run concurrently (Chunk 14 fix — see hrSections).
+  const [companies, pnl, consolidated, moneyMonth, approvalCountRows, pending, empDocs, compDocs, eqDocs, auditTotalRow, auditMonthRow, actorsRow, projectsRow, activeUsersRow] = await Promise.all([
+    db.prepare("SELECT id, name, status FROM companies ORDER BY name").all() as Promise<{ id: string; name: string; status: string }[]>,
+    // Month-scoped, like the Finance P&L section: the Dec 2026
+    // consolidated result is 0 (see the note in financeSections — an
+    // unfiltered roll-up would pull in the Jan 2027 advance and read −500).
+    companyPnl({ month }),
+    consolidatedPnl({ month }),
+    monthlyLedger(month),
+    db.prepare("SELECT status, COUNT(*) AS n FROM approval_requests GROUP BY status").all() as Promise<{ status: string; n: number }[]>,
+    db.prepare("SELECT * FROM approval_requests WHERE status = 'PENDING' ORDER BY created_at DESC LIMIT 5").all() as Promise<Record<string, unknown>[]>,
+    getDb().prepare("SELECT expiry_date FROM employee_documents WHERE is_active = 1 AND expiry_date IS NOT NULL").all() as Promise<{ expiry_date: string }[]>,
+    listCompanyDocuments({}),
+    db.prepare("SELECT expiry_date FROM equipment_documents WHERE is_active = 1 AND expiry_date IS NOT NULL").all() as Promise<{ expiry_date: string }[]>,
+    db.prepare("SELECT COUNT(*) AS n FROM audit_events").get() as Promise<{ n: number }>,
+    db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE created_at >= ? AND created_at < ?").get(`${month}-01T00:00:00.000Z`, `${nextMonth}-01T00:00:00.000Z`) as Promise<{ n: number }>,
+    db.prepare("SELECT COUNT(DISTINCT actor_id) AS n FROM audit_events").get() as Promise<{ n: number }>,
+    db.prepare("SELECT COUNT(*) AS n FROM projects").get() as Promise<{ n: number }>,
+    db.prepare("SELECT COUNT(*) AS n FROM users WHERE status = 'ACTIVE'").get() as Promise<{ n: number }>,
+  ]);
 
   // Per-company workforce / equipment / structure counts.
   const companyItems: DashboardItem[] = await Promise.all(companies.map(async (c) => {
@@ -643,18 +686,12 @@ async function chiefSections(month: string): Promise<DashboardSection[]> {
   }
 
   // Approvals by status + pending list.
-  const approvalCounts = ((await db.prepare("SELECT status, COUNT(*) AS n FROM approval_requests GROUP BY status").all()) as { status: string; n: number }[]).reduce<Record<string, number>>((m, r) => {
+  const approvalCounts = (approvalCountRows as { status: string; n: number }[]).reduce<Record<string, number>>((m, r) => {
     m[r.status] = r.n;
     return m;
   }, {});
-  const pending = await db
-    .prepare("SELECT * FROM approval_requests WHERE status = 'PENDING' ORDER BY created_at DESC LIMIT 5")
-    .all() as Record<string, unknown>[];
 
   // Expiry alerts across all three document registers.
-  const empDocs = await getDb().prepare("SELECT expiry_date FROM employee_documents WHERE is_active = 1 AND expiry_date IS NOT NULL").all() as { expiry_date: string }[];
-  const compDocs = await listCompanyDocuments({});
-  const eqDocs = await db.prepare("SELECT expiry_date FROM equipment_documents WHERE is_active = 1 AND expiry_date IS NOT NULL").all() as { expiry_date: string }[];
   const allExpiry = [
     ...empDocs.map((d) => ({ kind: "Employee", expiry: d.expiry_date })),
     ...compDocs.documents.filter((d) => d.expiry_date).map((d) => ({ kind: "Company", expiry: d.expiry_date as string })),
@@ -669,11 +706,9 @@ async function chiefSections(month: string): Promise<DashboardSection[]> {
   }
 
   // Audit activity.
-  const auditTotal = ((await db.prepare("SELECT COUNT(*) AS n FROM audit_events").get()) as { n: number }).n;
-  const [ay, am] = month.split("-").map(Number);
-  const nextMonth = am === 12 ? `${ay + 1}-01` : `${ay}-${String(am + 1).padStart(2, "0")}`;
-  const auditMonth = ((await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE created_at >= ? AND created_at < ?").get(`${month}-01T00:00:00.000Z`, `${nextMonth}-01T00:00:00.000Z`)) as { n: number }).n;
-  const actors = ((await db.prepare("SELECT COUNT(DISTINCT actor_id) AS n FROM audit_events").get()) as { n: number }).n;
+  const auditTotal = (auditTotalRow as { n: number }).n;
+  const auditMonth = (auditMonthRow as { n: number }).n;
+  const actors = (actorsRow as { n: number }).n;
 
   return [
     {
@@ -683,8 +718,8 @@ async function chiefSections(month: string): Promise<DashboardSection[]> {
       href: "/company",
       kpis: [
         { label: "Companies", value: `${companies.length}`, sub: "seeded companies", href: "/company" },
-        { label: "Projects", value: `${((await db.prepare("SELECT COUNT(*) AS n FROM projects").get()) as { n: number }).n}`, sub: "all companies", href: "/company/projects" },
-        { label: "Active users", value: `${((await db.prepare("SELECT COUNT(*) AS n FROM users WHERE status = 'ACTIVE'").get()) as { n: number }).n}`, sub: "of 4 seeded users", href: "/administration/users" },
+        { label: "Projects", value: `${(projectsRow as { n: number }).n}`, sub: "all companies", href: "/company/projects" },
+        { label: "Active users", value: `${(activeUsersRow as { n: number }).n}`, sub: "of 4 seeded users", href: "/administration/users" },
       ],
       items: companyItems,
     },
@@ -751,19 +786,32 @@ async function chiefSections(month: string): Promise<DashboardSection[]> {
 export async function dashboardForRole(role: Role, user: { name: string; username: string }): Promise<DashboardData> {
   const month = currentMonth();
   const db = getDb();
-  const sections: DashboardSection[] = [];
-  if (role === "HR" || role === "CHIEF_ADMIN") sections.push(...await hrSections(month));
-  if (role === "FINANCE" || role === "CHIEF_ADMIN") sections.push(...await financeSections(month));
-  if (role === "ADMIN" || role === "CHIEF_ADMIN") sections.push(...await adminSections(month));
-  if (role === "CHIEF_ADMIN") sections.push(...await chiefSections(month));
-
+  // The four section groups are independent — run them concurrently
+  // (Chunk 14 fix: they ran one after another, so the dashboard issued
+  // 132 sequential queries and took 75s against the remote database).
+  // Order of the returned sections is unchanged: HR, Finance, Admin,
+  // Chief Admin.
+  const [hr, fin, adm, chief, countRows, recentActivity] = await Promise.all([
+    (role === "HR" || role === "CHIEF_ADMIN") ? hrSections(month) : Promise.resolve([] as DashboardSection[]),
+    (role === "FINANCE" || role === "CHIEF_ADMIN") ? financeSections(month) : Promise.resolve([] as DashboardSection[]),
+    (role === "ADMIN" || role === "CHIEF_ADMIN") ? adminSections(month) : Promise.resolve([] as DashboardSection[]),
+    role === "CHIEF_ADMIN" ? chiefSections(month) : Promise.resolve([] as DashboardSection[]),
+    Promise.all([
+      db.prepare("SELECT COUNT(*) AS n FROM companies").get(),
+      db.prepare("SELECT COUNT(*) AS n FROM projects").get(),
+      db.prepare("SELECT COUNT(*) AS n FROM users WHERE status='ACTIVE'").get(),
+      db.prepare("SELECT COUNT(*) AS n FROM approval_requests WHERE status='PENDING'").get(),
+      db.prepare("SELECT COUNT(*) AS n FROM audit_events").get(),
+    ]) as Promise<{ n: number }[]>,
+    db.prepare("SELECT * FROM audit_events ORDER BY created_at DESC LIMIT 6").all() as Promise<Record<string, unknown>[]>,
+  ]);
+  const sections: DashboardSection[] = [...hr, ...fin, ...adm, ...chief];
   const counts = {
-    companies: ((await db.prepare("SELECT COUNT(*) AS n FROM companies").get()) as { n: number }).n,
-    projects: ((await db.prepare("SELECT COUNT(*) AS n FROM projects").get()) as { n: number }).n,
-    users: ((await db.prepare("SELECT COUNT(*) AS n FROM users WHERE status='ACTIVE'").get()) as { n: number }).n,
-    pendingApprovals: ((await db.prepare("SELECT COUNT(*) AS n FROM approval_requests WHERE status='PENDING'").get()) as { n: number }).n,
-    auditEvents: ((await db.prepare("SELECT COUNT(*) AS n FROM audit_events").get()) as { n: number }).n,
+    companies: countRows[0].n,
+    projects: countRows[1].n,
+    users: countRows[2].n,
+    pendingApprovals: countRows[3].n,
+    auditEvents: countRows[4].n,
   };
-  const recentActivity = await db.prepare("SELECT * FROM audit_events ORDER BY created_at DESC LIMIT 6").all() as Record<string, unknown>[];
   return { role, user, month, monthLabel: monthLabel(month), sections, counts, recentActivity };
 }
