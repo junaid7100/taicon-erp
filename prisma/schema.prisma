@@ -65,52 +65,57 @@ enum ApprovalStatus {
 
 model User {
   id             String         @id @default(cuid())
-  fullName       String
+  fullName       String         @map("full_name")
   username       String         @unique
-  passwordHash   String
+  passwordHash   String         @map("password_hash")
   role           Role
   status         UserStatus     @default(ACTIVE)
-  passwordStatus PasswordStatus @default(TEMPORARY)
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
+  passwordStatus PasswordStatus @default(TEMPORARY) @map("password_status")
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
 
-  auditEvents       AuditEvent[]      @relation("AuditActor")
+  auditEvents        AuditEvent[]      @relation("AuditActor")
   approvalsRequested ApprovalRequest[] @relation("ApprovalRequester")
   approvalsDecided   ApprovalRequest[] @relation("ApprovalDecider")
-  filesUploaded     FileAsset[]
-  notifications     Notification[]
+  filesUploaded      FileAsset[]
+  notifications      Notification[]
+
+  @@map("users")
 }
 
 model Company {
   id               String        @id @default(cuid())
   name             String        @unique
-  legalName        String?
+  legalName        String?       @map("legal_name")
   status           CompanyStatus @default(ACTIVE)
-  bankInfo         String?
-  taxInfo          String?
-  registrationInfo String?
-  createdAt        DateTime      @default(now())
-  updatedAt        DateTime      @updatedAt
+  bankInfo         String?       @map("bank_info")
+  taxInfo          String?       @map("tax_info")
+  registrationInfo String?       @map("registration_info")
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
 
   projects Project[]
+
+  @@map("companies")
 }
 
 model Project {
-  id            String        @id @default(cuid())
-  companyId     String
-  company       Company       @relation(fields: [companyId], references: [id])
-  name          String
-  code          String        @unique
-  location      String?
-  startDate     DateTime?
-  scope         String?
-  mainContractor String?
-  contractNo    String?
-  status        CompanyStatus @default(ACTIVE)
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
+  id             String        @id @default(cuid())
+  companyId      String        @map("company_id")
+  company        Company       @relation(fields: [companyId], references: [id])
+  name           String
+  code           String        @unique
+  location       String?
+  startDate      DateTime?     @map("start_date")
+  scope          String?
+  mainContractor String?       @map("main_contractor")
+  contractNo     String?       @map("contract_no")
+  status         CompanyStatus @default(ACTIVE)
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
 
   @@index([companyId])
+  @@map("projects")
 }
 
 // Spec §16: configurable lists. Renaming keeps the same id (history stays
@@ -118,119 +123,127 @@ model Project {
 // deletes it. `weight` is the configurable phase weight for WORK_COMPONENT
 // values (spec §13, placeholder until TAICON confirms the breakdown).
 model MasterListValue {
-  id        String         @id @default(cuid())
-  type      MasterListType
-  label     String
-  code      String?
-  isActive  Boolean        @default(true)
-  sortOrder Int            @default(0)
-  weight    Float?
+  id          String         @id @default(cuid())
+  type        MasterListType
+  label       String
+  code        String?
+  isActive    Boolean        @default(true) @map("is_active")
+  sortOrder   Int            @default(0) @map("sort_order")
+  weight      Float?
   description String?
-  createdAt DateTime       @default(now())
-  updatedAt DateTime       @updatedAt
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
 
   occupationRequirements OccupationRequirement[] @relation("ReqOccupation")
   documentRequirements   OccupationRequirement[] @relation("ReqDocument")
 
   @@unique([type, label])
   @@index([type, isActive])
+  @@map("master_list_values")
 }
 
 // Spec §5.2 (configurable placeholder): which documents an occupation
 // requires. Medical certificate is required for all occupations; the exact
 // per-occupation list is filled in by TAICON later.
 model OccupationRequirement {
-  id            String          @id @default(cuid())
-  occupationId  String
-  occupation    MasterListValue @relation("ReqOccupation", fields: [occupationId], references: [id])
-  documentTypeId String
-  documentType  MasterListValue @relation("ReqDocument", fields: [documentTypeId], references: [id])
-  required      Boolean         @default(true)
-  notes         String?
-  createdAt     DateTime        @default(now())
+  id             String          @id @default(cuid())
+  occupationId   String          @map("occupation_id")
+  occupation     MasterListValue @relation("ReqOccupation", fields: [occupationId], references: [id])
+  documentTypeId String          @map("document_type_id")
+  documentType   MasterListValue @relation("ReqDocument", fields: [documentTypeId], references: [id])
+  required       Boolean         @default(true)
+  notes          String?
+  createdAt      DateTime        @default(now()) @map("created_at")
 
   @@unique([occupationId, documentTypeId])
+  @@map("occupation_requirements")
 }
 
 model AuditEvent {
   id            String   @id @default(cuid())
-  actorId       String?
+  actorId       String?  @map("actor_id")
   actor         User?    @relation("AuditActor", fields: [actorId], references: [id])
-  actorName     String // denormalised: the live system showed "Unknown" — never derive display name from a join that can fail
-  actorUsername String?
+  actorName     String   @map("actor_name") // denormalised: the live system showed "Unknown" — never derive display name from a join that can fail
+  actorUsername String?  @map("actor_username")
   action        String // CREATE, UPDATE, DEACTIVATE, REACTIVATE, APPROVAL_REQUESTED, APPROVE, REJECT, USER_CREATE, USER_DEACTIVATE, USER_ACTIVATE, PASSWORD_RESET, PASSWORD_CHANGE, LOGIN
-  recordType    String // Company, Project, MasterListValue, User, ApprovalRequest, FileAsset, ...
-  recordId      String?
+  recordType    String   @map("record_type") // Company, Project, MasterListValue, User, ApprovalRequest, FileAsset, ...
+  recordId      String?  @map("record_id")
   summary       String
-  oldValue      String? // JSON
-  newValue      String? // JSON
-  createdAt     DateTime @default(now())
+  oldValue      String?  @map("old_value") // JSON
+  newValue      String?  @map("new_value") // JSON
+  createdAt     DateTime @default(now()) @map("created_at")
 
   @@index([actorId])
   @@index([recordType])
   @@index([action])
   @@index([createdAt])
+  @@map("audit_events")
 }
 
 // Spec §17: a material edit never silently overwrites. The request carries
 // old value / new value / reason; the original stays active until Chief Admin
 // approves; the decision itself is audited.
 model ApprovalRequest {
-  id              String         @id @default(cuid())
-  recordType      String
-  recordId        String
-  field           String?
-  oldValue        String? // JSON
-  newValue        String? // JSON
-  reason          String
-  requestedById   String
-  requestedBy     User           @relation("ApprovalRequester", fields: [requestedById], references: [id])
-  status          ApprovalStatus @default(PENDING)
-  decidedById     String?
-  decidedBy       User?          @relation("ApprovalDecider", fields: [decidedById], references: [id])
-  decidedAt       DateTime?
-  decisionReason  String?
-  createdAt       DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
+  id             String         @id @default(cuid())
+  recordType     String         @map("record_type")
+  recordId       String         @map("record_id")
+  field          String?
+  oldValue       String?        @map("old_value") // JSON
+  newValue       String?        @map("new_value") // JSON
+  reason         String
+  requestedById  String         @map("requested_by_id")
+  requestedBy    User           @relation("ApprovalRequester", fields: [requestedById], references: [id])
+  status         ApprovalStatus @default(PENDING)
+  decidedById    String?        @map("decided_by_id")
+  decidedBy      User?          @relation("ApprovalDecider", fields: [decidedById], references: [id])
+  decidedAt      DateTime?      @map("decided_at")
+  decisionReason String?        @map("decision_reason")
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
 
   @@index([status])
   @@index([recordType, recordId])
+  @@map("approval_requests")
 }
 
 // File metadata ONLY — never file bytes in the DB (see 00-BUILD-PLAN.md).
 model FileAsset {
   id           String   @id @default(cuid())
-  ownerType    String // e.g. Employee, Expense, StructureClaim, CompanyDocument
-  ownerId      String
-  originalName String
-  mimeType     String
-  sizeBytes    Int
+  ownerType    String   @map("owner_type") // e.g. Employee, Expense, StructureClaim, CompanyDocument
+  ownerId      String   @map("owner_id")
+  originalName String   @map("original_name")
+  mimeType     String   @map("mime_type")
+  sizeBytes    Int      @map("size_bytes")
   sha256       String
-  storageKey   String   @unique // path inside the storage provider, e.g. expenses/<id>/receipts/<file-id>-<name>
-  uploadedById String
+  storageKey   String   @unique @map("storage_key") // path inside the storage provider, e.g. expenses/<id>/receipts/<file-id>-<name>
+  uploadedById String   @map("uploaded_by_id")
   uploadedBy   User     @relation(fields: [uploadedById], references: [id])
-  createdAt    DateTime @default(now())
+  createdAt    DateTime @default(now()) @map("created_at")
 
   @@index([ownerType, ownerId])
   @@index([sha256])
+  @@map("file_assets")
 }
 
 model Notification {
   id        String   @id @default(cuid())
-  userId    String?
+  userId    String?  @map("user_id")
   user      User?    @relation(fields: [userId], references: [id])
   title     String
   body      String
   link      String?
-  isRead    Boolean  @default(false)
-  createdAt DateTime @default(now())
+  isRead    Boolean  @default(false) @map("is_read")
+  createdAt DateTime @default(now()) @map("created_at")
 
   @@index([userId, isRead])
+  @@map("notifications")
 }
 
 // Simple key/value config (e.g. expiry-alert window = 30 days, confirmed 6 Dec 2026).
 model ConfigValue {
-  key       String @id
+  key       String   @id
   value     String
-  updatedAt DateTime @updatedAt
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("config_values")
 }
