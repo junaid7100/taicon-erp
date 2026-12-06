@@ -1,0 +1,134 @@
+// Local database layer (Chunk 0).
+// Uses Node 24's built-in node:sqlite (DatabaseSync).
+// - Locally: ./data/taicon.db (default).
+// - On serverless hosts (e.g. Vercel) the app directory is read-only, so set
+//   DATA_DIR to a writable path, e.g. DATA_DIR=/tmp/taicon-data. The DB is
+//   then per-instance and ephemeral — see the deploy notes in
+//   chunks/00-foundation.md. A persistent deploy needs PostgreSQL.
+// The DDL in lib/db/migrations/001.sql mirrors prisma/schema.prisma exactly,
+// so the future PostgreSQL switch is a Prisma config change, not a redesign.
+// Prisma's query-engine download is blocked in this environment (the egress
+// proxy resets binaries.prisma.sh connections), so the runtime does not
+// depend on the Prisma client yet — see chunks/00-foundation.md.
+import { DatabaseSync } from "node:sqlite";
+import { mkdirSync } from "node:fs";
+import { join, dirname, isAbsolute } from "node:path";
+import { hashSync } from "bcryptjs";
+import { MIGRATION_SQL } from "./db/migration-sql";
+import { SEED_USERS, MASTER_DATA_SEED } from "./seed-data";
+
+export type Role = "HR" | "FINANCE" | "ADMIN" | "CHIEF_ADMIN";
+
+export interface SessionUser {
+  id: string;
+  fullName: string;
+  username: string;
+  role: Role;
+}
+
+let db: DatabaseSync | null = null;
+
+function resolveDataDir(): string {
+  const dir = process.env.DATA_DIR;
+  if (!dir) return join(process.cwd(), "data");
+  return isAbsolute(dir) ? dir : join(process.cwd(), dir);
+}
+
+export function getDb(): DatabaseSync {
+  if (db) return db;
+  const dataDir = resolveDataDir();
+  mkdirSync(dataDir, { recursive: true });
+  const path = join(dataDir, "taicon.db");
+  db = new DatabaseSync(path);
+  db.exec("PRAGMA journal_mode = WAL;");
+  db.exec("PRAGMA foreign_keys = ON;");
+  migrate(db);
+  seedIfEmpty(db);
+  return db;
+}
+
+function migrate(database: DatabaseSync) {
+  database.exec(MIGRATION_SQL);
+  // Seed the expiry-alert config (spec §5.3, confirmed 30 days, 6 Dec 2026).
+  database
+    .prepare(
+      "INSERT OR IGNORE INTO config_values (key, value) VALUES ('EXPIRY_ALERT_DAYS', '30')"
+    )
+    .run();
+}
+
+/**
+ * Auto-seed an empty database (TAICON + 4 users + master-data values).
+ * Idempotent and a no-op once any user exists. This is what makes a fresh
+ * serverless instance usable without a manual `npm run db:seed` step:
+ * on Vercel each cold start creates a fresh /tmp DB, so the first request
+ * seeds it. Set AUTO_SEED=0 to disable (e.g. if a real database is attached).
+ * Locally this is also a no-op — the local DB is already seeded.
+ */
+function seedIfEmpty(database: DatabaseSync) {
+  if (process.env.AUTO_SEED === "0") return;
+  const row = database
+    .prepare("SELECT COUNT(*) AS n FROM users")
+    .get() as { n: number };
+  if (row.n > 0) return;
+  const now = nowIso();
+  database
+    .prepare(
+      `INSERT OR IGNORE INTO companies (id, name, legal_name, status, created_at, updated_at)
+       VALUES (?, 'TAICON', 'TAICON', 'ACTIVE', ?, ?)`
+    )
+    .run("c-taicon-company", now, now);
+  for (const u of SEED_USERS) {
+    const hash = hashSync(u.password, 12);
+    database
+      .prepare(
+        `INSERT INTO users (id, full_name, username, password_hash, role, status, password_status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 'ACTIVE', 'TEMPORARY', ?, ?)`
+      )
+      .run(u.id, u.fullName, u.username, hash, u.role, now, now);
+  }
+  for (const [type, labels] of Object.entries(MASTER_DATA_SEED)) {
+    labels.forEach((label, i) => {
+      database
+        .prepare(
+          `INSERT OR IGNORE INTO master_list_values (id, type, label, is_active, sort_order, created_at, updated_at)
+           VALUES (?, ?, ?, 1, ?, ?, ?)`
+        )
+        .run(cuid(), type, label, i, now, now);
+    });
+  }
+  const med = database
+    .prepare(
+      "SELECT id FROM master_list_values WHERE type='DOCUMENT_TYPE' AND label='Medical Certificate'"
+    )
+    .get() as { id: string } | undefined;
+  if (med) {
+    const occupations = database
+      .prepare(
+        "SELECT id FROM master_list_values WHERE type='OCCUPATION' AND is_active=1"
+      )
+      .all() as { id: string }[];
+    for (const occ of occupations) {
+      database
+        .prepare(
+          `INSERT OR IGNORE INTO occupation_requirements (id, occupation_id, document_type_id, required, notes, created_at)
+           VALUES (?, ?, ?, 1, 'Spec §5.2 placeholder — confirm with TAICON', ?)`
+        )
+        .run(cuid(), occ.id, med.id, now);
+    }
+  }
+}
+
+export function cuid(): string {
+  // Prisma-compatible cuid-ish id: "c" + 24 base36 chars.
+  return (
+    "c" +
+    Date.now().toString(36) +
+    Math.random().toString(36).slice(2, 10) +
+    Math.random().toString(36).slice(2, 10)
+  ).slice(0, 25);
+}
+
+export function nowIso(): string {
+  return new Date().toISOString();
+}

@@ -1,0 +1,55 @@
+// Seed data (Chunk 0). Idempotent — safe to run more than once.
+// - Exactly 1 company: TAICON (BTIC and Island are in the model, not seeded).
+// - Exactly 4 users, one per role (spec §3). Temporary passwords — change on
+//   first login. Defaults are documented in chunks/00-foundation.md.
+// - Master Data starter values taken from the spec's own examples (§5.2, §7.2,
+//   §9.1, §16), so dropdowns are usable from day one instead of empty.
+import { getDb, cuid, nowIso } from "./db";
+import { hashPassword } from "./auth";
+import { SEED_USERS, MASTER_DATA_SEED } from "./seed-data";
+
+export { SEED_USERS, MASTER_DATA_SEED };
+
+export async function seed() {
+  const db = getDb();
+  const now = nowIso();
+
+  db.prepare(
+    `INSERT OR IGNORE INTO companies (id, name, legal_name, status, created_at, updated_at)
+     VALUES (?, 'TAICON', 'TAICON', 'ACTIVE', ?, ?)`
+  ).run("c-taicon-company", now, now);
+
+  for (const u of SEED_USERS) {
+    const existing = db.prepare("SELECT id FROM users WHERE username = ?").get(u.username) as { id: string } | undefined;
+    if (!existing) {
+      const hash = await hashPassword(u.password);
+      db.prepare(
+        `INSERT INTO users (id, full_name, username, password_hash, role, status, password_status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 'ACTIVE', 'TEMPORARY', ?, ?)`
+      ).run(u.id, u.fullName, u.username, hash, u.role, now, now);
+    }
+  }
+
+  for (const [type, labels] of Object.entries(MASTER_DATA_SEED)) {
+    labels.forEach((label, i) => {
+      db.prepare(
+        `INSERT OR IGNORE INTO master_list_values (id, type, label, is_active, sort_order, created_at, updated_at)
+         VALUES (?, ?, ?, 1, ?, ?, ?)`
+      ).run(cuid(), type, label, i, now, now);
+    });
+  }
+
+  // Occupation → required-document placeholders (spec §5.2). Medical
+  // Certificate is required for every occupation; the rest are the spec's
+  // examples. TAICON fills in the final list later.
+  const med = db.prepare("SELECT id FROM master_list_values WHERE type='DOCUMENT_TYPE' AND label='Medical Certificate'").get() as { id: string } | undefined;
+  if (med) {
+    const occupations = db.prepare("SELECT id FROM master_list_values WHERE type='OCCUPATION' AND is_active=1").all() as { id: string }[];
+    for (const occ of occupations) {
+      db.prepare(
+        `INSERT OR IGNORE INTO occupation_requirements (id, occupation_id, document_type_id, required, notes, created_at)
+         VALUES (?, ?, ?, 1, 'Spec §5.2 placeholder — confirm with TAICON', ?)`
+      ).run(cuid(), occ.id, med.id, now);
+    }
+  }
+}
