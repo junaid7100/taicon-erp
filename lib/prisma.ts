@@ -3,10 +3,12 @@
 // throws "PrismaClient was instantiated without any options. A driver
 // adapter is required to connect to your database."
 //
-// Engine selection by DATABASE_URL (Chunk 11, 6 Dec 2026):
+// Engine selection by database URL (Chunk 11, 6 Dec 2026; Neon vars added
+// Chunk 12): the Neon Vercel integration's variables take precedence, then
+// DATABASE_URL, then the local SQLite file.
 // - postgres:// / postgresql:// -> @prisma/adapter-pg (PrismaPg + pg Pool)
 // - file:...                   -> @prisma/adapter-better-sqlite3
-//   (kept for the Vercel deploy, whose env still points at ./data/taicon.db)
+//   (local fallback; the Vercel deploy now reads the NEON_* vars instead)
 //
 // NOTE: the running app's API routes use lib/db.ts (the dual-engine
 // query layer), not this client. This client is for the Prisma smoke test
@@ -17,7 +19,11 @@ import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
 
-const url = process.env.DATABASE_URL ?? "file:./data/taicon.db";
+const url =
+  process.env.NEON_POSTGRES_PRISMA_URL ??
+  process.env.NEON_POSTGRES_URL ??
+  process.env.DATABASE_URL ??
+  "file:./data/taicon.db";
 
 const isPostgres = url.startsWith("postgres://") || url.startsWith("postgresql://");
 

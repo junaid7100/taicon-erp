@@ -1,11 +1,24 @@
 // Database layer — dual engine (Chunk 11: PostgreSQL migration, 6 Dec 2026).
 //
-// Engine selection by DATABASE_URL:
+// Engine selection by database URL:
 // - postgres:// or postgresql://  -> PostgreSQL 16 via `pg` (the real database).
 // - file:... (or unset)          -> local SQLite file via Node 24 node:sqlite
-//   (kept for the Vercel deploy, whose env still points at ./data/taicon.db
-//   in /tmp, and for offline use). The two engines expose ONE async
+//   (kept for offline use). The two engines expose ONE async
 //   interface, so every caller just awaits .get()/.all()/.run().
+//
+// URL resolution (Chunk 12, 6 Dec 2026 — Neon on Vercel): the Neon Vercel
+// integration stores its connection strings as integration-store secrets,
+// which the Vercel API cannot return decrypted, so the app cannot be pointed
+// at Neon by copying the value into DATABASE_URL. Instead the app reads the
+// integration's own variables directly, in this order:
+//   NEON_POSTGRES_PRISMA_URL (pooled, Prisma-ready) ->
+//   NEON_POSTGRES_URL (pooled) -> DATABASE_URL (local dev / fallback).
+// The old Vercel DATABASE_URL=file:./data/taicon.db is therefore harmless
+// and left in place (it also keeps `prisma generate` happy at build time);
+// the live site never reaches the SQLite path while the NEON_* vars exist.
+// Tables on Neon are created by `prisma db push` (see vercel.json
+// buildCommand), which uses the direct/non-pooling URL — DDL must not run
+// through the PgBouncer transaction pooler.
 //
 // Why async: node:sqlite is synchronous but PostgreSQL has no synchronous
 // driver for Node — every Postgres call is a Promise. A full rewrite of the
@@ -405,6 +418,21 @@ function isPostgresUrl(url: string | undefined): url is string {
   return !!url && (url.startsWith("postgres://") || url.startsWith("postgresql://"));
 }
 
+/**
+ * Resolve the database URL (Chunk 12 — Neon on Vercel).
+ * The Neon Vercel integration provides NEON_POSTGRES_PRISMA_URL (pooled,
+ * Prisma-ready) and NEON_POSTGRES_URL (pooled); DATABASE_URL is the local /
+ * fallback value. The `pg` driver ignores the `?pgbouncer=true` query param
+ * in the Prisma-ready string, so either pooled URL works for this layer.
+ */
+export function resolveDatabaseUrl(): string | undefined {
+  return (
+    process.env.NEON_POSTGRES_PRISMA_URL ??
+    process.env.NEON_POSTGRES_URL ??
+    process.env.DATABASE_URL
+  );
+}
+
 function resolveDataDir(): string {
   const dir = process.env.DATA_DIR;
   if (!dir) return join(process.cwd(), "data");
@@ -413,7 +441,7 @@ function resolveDataDir(): string {
 
 export function getDb(): DbHandle {
   if (handle) return handle;
-  const url = process.env.DATABASE_URL;
+  const url = resolveDatabaseUrl();
   if (isPostgresUrl(url)) {
     handle = new PgDb(url);
     return handle;
