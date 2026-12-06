@@ -62,6 +62,46 @@ export const TEST_DOCUMENTS = [
   { id: "c-doc-test-5", employeeCode: "EMP-0002", type: "Medical Certificate", number: "MED-9910", issue: "2026-06-01", expiry: "2027-03-15" },
   { id: "c-doc-test-6", employeeCode: "EMP-0002", type: "Iqama", number: "3456789012", issue: "2024-03-01", expiry: "2027-01-20" },
 ] as const;
+// Chunk 2 base salaries (spec §6.2 — Finance-controlled). Realistic
+// spec-example values: EMP-0001 SAR 3,000 is the spec §6.3 worked-example
+// base salary; EMP-0002 SAR 2,500. Seeded via seedPayrollData, called by
+// BOTH seed paths (lib/db.ts seedIfEmpty and lib/seed.ts), so local and
+// live seeds agree — the same shared-source rule as the Chunk 1 fix.
+export const TEST_SALARIES = [
+  { employeeCode: "EMP-0001", baseSalary: 3000 },
+  { employeeCode: "EMP-0002", baseSalary: 2500 },
+] as const;
+
+/**
+ * Seed the Chunk 2 base salaries for the 2 test employees. Idempotent:
+ * a profile is inserted only when the employee has none, and the
+ * SALARY_CHANGE history entry is written with it (actor null = seed).
+ * Runs after the employees exist — callers must call seedHrTestData first.
+ */
+export function seedPayrollData(db: SeedDatabase, now: string): void {
+  for (const s of TEST_SALARIES) {
+    const emp = db.prepare("SELECT id FROM employees WHERE employee_code = ?").get(s.employeeCode) as { id: string } | undefined;
+    if (!emp) continue;
+    const existing = db.prepare("SELECT id FROM salary_profiles WHERE employee_id = ?").get(emp.id) as { id: string } | undefined;
+    if (existing) continue;
+    const id = `c-salary-${s.employeeCode.toLowerCase()}`;
+    db.prepare(
+      `INSERT OR IGNORE INTO salary_profiles (id, employee_id, base_salary, effective_from, updated_by_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, NULL, ?, ?)`
+    ).run(id, emp.id, s.baseSalary, "2026-01-01", now, now);
+    db.prepare(
+      `INSERT INTO employee_history (id, employee_id, event_type, summary, old_value, new_value, actor_id, created_at)
+       VALUES (?, ?, 'SALARY_CHANGE', ?, NULL, ?, NULL, ?)`
+    ).run(
+      `c-hist-salary-${s.employeeCode.toLowerCase()}`,
+      emp.id,
+      `Base salary set to SAR ${s.baseSalary.toLocaleString("en-US")} (seed)`,
+      JSON.stringify({ baseSalary: s.baseSalary }),
+      now
+    );
+  }
+}
+
 export const SEED_USERS = [
   { id: "u-chief-admin", fullName: "Chief Admin", username: "chief.admin", role: "CHIEF_ADMIN", password: "Taicon2026!" },
   { id: "u-hr-manager", fullName: "HR Manager", username: "hr.manager", role: "HR", password: "Taicon2026!" },

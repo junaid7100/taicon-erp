@@ -15,7 +15,7 @@ import { mkdirSync } from "node:fs";
 import { join, dirname, isAbsolute } from "node:path";
 import { hashSync } from "bcryptjs";
 import { MIGRATION_SQL } from "./db/migration-sql";
-import { SEED_USERS, MASTER_DATA_SEED, seedHrTestData } from "./seed-data";
+import { SEED_USERS, MASTER_DATA_SEED, seedHrTestData, seedPayrollData } from "./seed-data";
 
 export type Role = "HR" | "FINANCE" | "ADMIN" | "CHIEF_ADMIN";
 
@@ -122,6 +122,9 @@ function seedIfEmpty(database: DatabaseSync) {
   // this fix the auto-seed stopped here, so the live site had 0 employees
   // and 0 documents while local had 2 + 6 (live test, 6 Dec 2026).
   seedHrTestData(database, now);
+  // Chunk 2 base salaries for the 2 test employees (spec §6.2). Same
+  // shared helper as npm run db:seed, so local and live seeds agree.
+  seedPayrollData(database, now);
 }
 
 export function cuid(): string {

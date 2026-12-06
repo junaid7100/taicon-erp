@@ -196,3 +196,105 @@ CREATE TABLE IF NOT EXISTS employee_history (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_emphist_employee ON employee_history(employee_id);
+
+-- Chunk 2 DDL — Attendance + Payroll (spec §6). Mirrors prisma/schema.prisma exactly.
+CREATE TABLE IF NOT EXISTS salary_profiles (
+  id TEXT PRIMARY KEY,
+  employee_id TEXT NOT NULL UNIQUE REFERENCES employees(id),
+  base_salary REAL NOT NULL CHECK (base_salary >= 0),
+  effective_from TEXT,
+  updated_by_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_salary_employee ON salary_profiles(employee_id);
+
+CREATE TABLE IF NOT EXISTS employee_attendance (
+  id TEXT PRIMARY KEY,
+  employee_id TEXT NOT NULL REFERENCES employees(id),
+  project_id TEXT REFERENCES projects(id),
+  work_date TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('PRESENT','ABSENT')),
+  overtime_hours REAL NOT NULL DEFAULT 0 CHECK (overtime_hours >= 0),
+  friday_duty INTEGER NOT NULL DEFAULT 0 CHECK (friday_duty IN (0,1)),
+  watchman_duty INTEGER NOT NULL DEFAULT 0 CHECK (watchman_duty IN (0,1)),
+  watchman_double INTEGER NOT NULL DEFAULT 0 CHECK (watchman_double IN (0,1)),
+  overtime_amount REAL CHECK (overtime_amount IS NULL OR overtime_amount >= 0),
+  friday_amount REAL CHECK (friday_amount IS NULL OR friday_amount >= 0),
+  watchman_amount REAL CHECK (watchman_amount IS NULL OR watchman_amount >= 0),
+  comment TEXT,
+  entered_by_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_att_unique ON employee_attendance(employee_id, work_date, COALESCE(project_id, ''));
+CREATE INDEX IF NOT EXISTS idx_att_employee_date ON employee_attendance(employee_id, work_date);
+CREATE INDEX IF NOT EXISTS idx_att_project_date ON employee_attendance(project_id, work_date);
+
+CREATE TABLE IF NOT EXISTS employee_advances (
+  id TEXT PRIMARY KEY,
+  employee_id TEXT NOT NULL REFERENCES employees(id),
+  advance_date TEXT NOT NULL,
+  amount REAL NOT NULL CHECK (amount > 0),
+  reason TEXT,
+  reference TEXT,
+  recovered_amount REAL NOT NULL DEFAULT 0 CHECK (recovered_amount >= 0),
+  status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN','PARTIALLY_RECOVERED','RECOVERED')),
+  recovered_in_run_id TEXT REFERENCES payroll_runs(id),
+  created_by_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_adv_employee ON employee_advances(employee_id);
+CREATE INDEX IF NOT EXISTS idx_adv_status ON employee_advances(status);
+
+CREATE TABLE IF NOT EXISTS employee_deductions (
+  id TEXT PRIMARY KEY,
+  employee_id TEXT NOT NULL REFERENCES employees(id),
+  deduction_type_id TEXT REFERENCES master_list_values(id),
+  deduction_date TEXT NOT NULL,
+  amount REAL NOT NULL CHECK (amount > 0),
+  reason TEXT,
+  reference TEXT,
+  applied_in_run_id TEXT REFERENCES payroll_runs(id),
+  created_by_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_ded_employee ON employee_deductions(employee_id);
+
+CREATE TABLE IF NOT EXISTS payroll_runs (
+  id TEXT PRIMARY KEY,
+  company_id TEXT NOT NULL REFERENCES companies(id),
+  month INTEGER NOT NULL CHECK (month BETWEEN 1 AND 12),
+  year INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT','FINAL')),
+  created_by_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_payroll_run_period ON payroll_runs(company_id, month, year);
+
+CREATE TABLE IF NOT EXISTS payroll_lines (
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL REFERENCES payroll_runs(id),
+  employee_id TEXT NOT NULL REFERENCES employees(id),
+  base_salary REAL NOT NULL DEFAULT 0,
+  present_days INTEGER NOT NULL DEFAULT 0,
+  absent_days INTEGER NOT NULL DEFAULT 0,
+  overtime_hours REAL NOT NULL DEFAULT 0,
+  overtime_amount REAL NOT NULL DEFAULT 0,
+  friday_duties INTEGER NOT NULL DEFAULT 0,
+  friday_amount REAL NOT NULL DEFAULT 0,
+  watchman_duties INTEGER NOT NULL DEFAULT 0,
+  watchman_double_days INTEGER NOT NULL DEFAULT 0,
+  watchman_amount REAL NOT NULL DEFAULT 0,
+  absence_deduction REAL NOT NULL DEFAULT 0,
+  advance_recovery REAL NOT NULL DEFAULT 0,
+  other_deductions REAL NOT NULL DEFAULT 0,
+  net_salary REAL NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_payroll_line_unique ON payroll_lines(run_id, employee_id);
+CREATE INDEX IF NOT EXISTS idx_payroll_line_employee ON payroll_lines(employee_id);

@@ -70,6 +70,26 @@ enum EmployeeStatus {
   EXIT
 }
 
+// Spec §6.1 — daily attendance status.
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+}
+
+// Spec §7.4 — advance recovery lifecycle.
+enum AdvanceStatus {
+  OPEN
+  PARTIALLY_RECOVERED
+  RECOVERED
+}
+
+// Payroll run lifecycle. Runs start DRAFT; FINAL is a later control
+// (Chunk 2 ships DRAFT only — finalising is deferred, see 02-attendance-payroll.md).
+enum PayrollRunStatus {
+  DRAFT
+  FINAL
+}
+
 model User {
   id             String         @id @default(cuid())
   fullName       String         @map("full_name")
@@ -101,8 +121,9 @@ model Company {
   createdAt        DateTime      @default(now()) @map("created_at")
   updatedAt        DateTime      @updatedAt @map("updated_at")
 
-  projects  Project[]
-  employees Employee[]
+  projects    Project[]
+  employees   Employee[]
+  payrollRuns PayrollRun[]
 
   @@map("companies")
 }
@@ -123,6 +144,8 @@ model Project {
   updatedAt      DateTime      @updatedAt @map("updated_at")
 
   employees Employee[]
+
+  attendance EmployeeAttendance[]
 
   @@index([companyId])
   @@map("projects")
@@ -148,6 +171,7 @@ model MasterListValue {
   documentRequirements    OccupationRequirement[] @relation("ReqDocument")
   employeesAsOccupation   Employee[]              @relation("EmployeeOccupation")
   employeeDocumentsAsType EmployeeDocument[]      @relation("DocumentTypeDocs")
+  deductionsAsType        EmployeeDeduction[]     @relation("DeductionType")
 
   @@unique([type, label])
   @@index([type, isActive])
@@ -192,6 +216,12 @@ model Employee {
 
   documents EmployeeDocument[]
   history   EmployeeHistory[]
+
+  salaryProfile SalaryProfile?
+  attendance    EmployeeAttendance[]
+  advances      EmployeeAdvance[]
+  deductions    EmployeeDeduction[]
+  payrollLines  PayrollLine[]
 
   @@index([companyId])
   @@index([occupationId])
@@ -337,6 +367,155 @@ model Notification {
 
   @@index([userId, isRead])
   @@map("notifications")
+}
+
+// Spec §6 — Finance-controlled base salary (HR has no control over salary
+// rates, spec §3). One profile per employee; every change writes a
+// SALARY_CHANGE entry into employee_history (Chunk 1 table) + an audit entry.
+model SalaryProfile {
+  id            String    @id @default(cuid())
+  employeeId    String    @unique @map("employee_id")
+  employee      Employee  @relation(fields: [employeeId], references: [id])
+  baseSalary    Float     @map("base_salary")
+  effectiveFrom DateTime? @map("effective_from")
+  updatedById   String?   @map("updated_by_id")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  @@index([employeeId])
+  @@map("salary_profiles")
+}
+
+// Spec §6.1 — daily attendance, entered by HR from foreman information, by
+// project and date. One record per employee per date per project (unique
+// index in the SQLite DDL); re-entering the same day updates, never
+// duplicates. An employee may be Present AND perform one or more additional
+// paid duties the same day. Money amounts are Finance-entered (spec §6.2);
+// HR records only that a duty occurred.
+model EmployeeAttendance {
+  id             String           @id @default(cuid())
+  employeeId     String           @map("employee_id")
+  employee       Employee         @relation(fields: [employeeId], references: [id])
+  projectId      String?          @map("project_id")
+  project        Project?         @relation(fields: [projectId], references: [id])
+  workDate       DateTime         @map("work_date")
+  status         AttendanceStatus
+  overtimeHours  Float            @default(0) @map("overtime_hours")
+  fridayDuty     Boolean          @default(false) @map("friday_duty")
+  watchmanDuty   Boolean          @default(false) @map("watchman_duty")
+  watchmanDouble Boolean          @default(false) @map("watchman_double")
+  overtimeAmount Float?           @map("overtime_amount")
+  fridayAmount   Float?           @map("friday_amount")
+  watchmanAmount Float?           @map("watchman_amount")
+  comment        String?
+  enteredById    String?          @map("entered_by_id")
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedAt      DateTime         @updatedAt @map("updated_at")
+
+  @@index([employeeId, workDate])
+  @@index([projectId, workDate])
+  @@map("employee_attendance")
+}
+
+// Spec §7.4 — worker advance. Finance records it; a payroll run recovers
+// the full remaining balance (see lib/payroll.ts). recoveredInRunId ties the
+// recovery to exactly one run, so a recompute never recovers twice.
+model EmployeeAdvance {
+  id               String        @id @default(cuid())
+  employeeId       String        @map("employee_id")
+  employee         Employee      @relation(fields: [employeeId], references: [id])
+  advanceDate      DateTime      @map("advance_date")
+  amount           Float
+  reason           String?
+  reference        String?
+  recoveredAmount  Float         @default(0) @map("recovered_amount")
+  status           AdvanceStatus @default(OPEN)
+  recoveredInRunId String?       @map("recovered_in_run_id")
+  recoveredInRun   PayrollRun?   @relation("AdvanceRecoveryRun", fields: [recoveredInRunId], references: [id])
+  createdById      String?       @map("created_by_id")
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+
+  @@index([employeeId])
+  @@index([status])
+  @@map("employee_advances")
+}
+
+// Spec §6.2 / §7.4 — other deduction against an employee, with a
+// configurable DEDUCTION_TYPE (Master Data), reason, amount and reference.
+// Deductions dated inside a payroll run's month are applied to that run;
+// appliedInRunId ties the application to exactly one run.
+model EmployeeDeduction {
+  id              String           @id @default(cuid())
+  employeeId      String           @map("employee_id")
+  employee        Employee         @relation(fields: [employeeId], references: [id])
+  deductionTypeId String?          @map("deduction_type_id")
+  deductionType   MasterListValue? @relation("DeductionType", fields: [deductionTypeId], references: [id])
+  deductionDate   DateTime         @map("deduction_date")
+  amount          Float
+  reason          String?
+  reference       String?
+  appliedInRunId  String?          @map("applied_in_run_id")
+  appliedInRun    PayrollRun?      @relation("DeductionAppliedRun", fields: [appliedInRunId], references: [id])
+  createdById     String?          @map("created_by_id")
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+
+  @@index([employeeId])
+  @@map("employee_deductions")
+}
+
+// Spec §6 — one payroll run per company per month (unique index in the
+// SQLite DDL). Starting a run for a period that already has one reopens it,
+// never duplicates it (live Payroll page note).
+model PayrollRun {
+  id          String           @id @default(cuid())
+  companyId   String           @map("company_id")
+  company     Company          @relation(fields: [companyId], references: [id])
+  month       Int
+  year        Int
+  status      PayrollRunStatus @default(DRAFT)
+  createdById String?          @map("created_by_id")
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+
+  lines             PayrollLine[]
+  advancesRecovered EmployeeAdvance[]   @relation("AdvanceRecoveryRun")
+  deductionsApplied EmployeeDeduction[] @relation("DeductionAppliedRun")
+
+  @@unique([companyId, month, year])
+  @@map("payroll_runs")
+}
+
+// Spec §6.2–§6.3 — one computed line per employee per run. Stores the money
+// components AND the monthly attendance totals, so the salary slip can trace
+// every amount back to operational attendance.
+model PayrollLine {
+  id                 String     @id @default(cuid())
+  runId              String     @map("run_id")
+  run                PayrollRun @relation(fields: [runId], references: [id])
+  employeeId         String     @map("employee_id")
+  employee           Employee   @relation(fields: [employeeId], references: [id])
+  baseSalary         Float      @default(0) @map("base_salary")
+  presentDays        Int        @default(0) @map("present_days")
+  absentDays         Int        @default(0) @map("absent_days")
+  overtimeHours      Float      @default(0) @map("overtime_hours")
+  overtimeAmount     Float      @default(0) @map("overtime_amount")
+  fridayDuties       Int        @default(0) @map("friday_duties")
+  fridayAmount       Float      @default(0) @map("friday_amount")
+  watchmanDuties     Int        @default(0) @map("watchman_duties")
+  watchmanDoubleDays Int        @default(0) @map("watchman_double_days")
+  watchmanAmount     Float      @default(0) @map("watchman_amount")
+  absenceDeduction   Float      @default(0) @map("absence_deduction")
+  advanceRecovery    Float      @default(0) @map("advance_recovery")
+  otherDeductions    Float      @default(0) @map("other_deductions")
+  netSalary          Float      @default(0) @map("net_salary")
+  createdAt          DateTime   @default(now()) @map("created_at")
+  updatedAt          DateTime   @updatedAt @map("updated_at")
+
+  @@unique([runId, employeeId])
+  @@index([employeeId])
+  @@map("payroll_lines")
 }
 
 // Simple key/value config (e.g. expiry-alert window = 30 days, confirmed 6 Dec 2026).

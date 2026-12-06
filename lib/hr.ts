@@ -133,7 +133,7 @@ export function missingRequiredDocuments(employee: EmployeeRow): { document_type
 
 export function writeEmployeeHistory(input: {
   employeeId: string;
-  eventType: "CREATED" | "STATUS_CHANGE" | "TRANSFER" | "DOCUMENT_REPLACED" | "EDIT";
+  eventType: "CREATED" | "STATUS_CHANGE" | "TRANSFER" | "DOCUMENT_REPLACED" | "EDIT" | "SALARY_CHANGE";
   summary: string;
   oldValue?: unknown;
   newValue?: unknown;
