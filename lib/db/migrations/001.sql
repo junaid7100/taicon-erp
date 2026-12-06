@@ -660,3 +660,67 @@ CREATE TABLE IF NOT EXISTS inventory_adjustments (
 CREATE INDEX IF NOT EXISTS idx_invadj_store ON inventory_adjustments(store_id);
 CREATE INDEX IF NOT EXISTS idx_invadj_item ON inventory_adjustments(item_id);
 CREATE INDEX IF NOT EXISTS idx_invadj_date ON inventory_adjustments(adjustment_date);
+
+-- Chunk 6 DDL — Structures, work components, progress, claims (spec §13).
+CREATE TABLE IF NOT EXISTS structures (
+  id TEXT PRIMARY KEY,
+  reference TEXT NOT NULL,
+  type_id TEXT NOT NULL REFERENCES master_list_values(id),
+  company_id TEXT NOT NULL REFERENCES companies(id),
+  project_id TEXT REFERENCES projects(id),
+  location TEXT,
+  total_weight REAL NOT NULL CHECK (total_weight > 0),
+  is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0,1)),
+  created_by_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_struct_company_ref ON structures(company_id, reference);
+CREATE INDEX IF NOT EXISTS idx_struct_company ON structures(company_id);
+CREATE INDEX IF NOT EXISTS idx_struct_project ON structures(project_id);
+CREATE INDEX IF NOT EXISTS idx_struct_type ON structures(type_id);
+
+CREATE TABLE IF NOT EXISTS structure_components (
+  id TEXT PRIMARY KEY,
+  structure_id TEXT NOT NULL REFERENCES structures(id),
+  component_id TEXT NOT NULL REFERENCES master_list_values(id),
+  planned_weight REAL NOT NULL CHECK (planned_weight > 0),
+  created_by_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_structcomp_struct_comp ON structure_components(structure_id, component_id);
+CREATE INDEX IF NOT EXISTS idx_structcomp_structure ON structure_components(structure_id);
+CREATE INDEX IF NOT EXISTS idx_structcomp_component ON structure_components(component_id);
+
+CREATE TABLE IF NOT EXISTS structure_progress_entries (
+  id TEXT PRIMARY KEY,
+  structure_id TEXT NOT NULL REFERENCES structures(id),
+  component_id TEXT REFERENCES master_list_values(id),
+  progress_date TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('NOT_STARTED','PARTIALLY_COMPLETE','COMPLETE')),
+  note TEXT,
+  created_by_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_structprog_structure ON structure_progress_entries(structure_id);
+CREATE INDEX IF NOT EXISTS idx_structprog_component ON structure_progress_entries(component_id);
+CREATE INDEX IF NOT EXISTS idx_structprog_date ON structure_progress_entries(progress_date);
+
+CREATE TABLE IF NOT EXISTS structure_claims (
+  id TEXT PRIMARY KEY,
+  structure_id TEXT NOT NULL REFERENCES structures(id),
+  component_id TEXT REFERENCES master_list_values(id),
+  claim_date TEXT NOT NULL,
+  amount REAL NOT NULL CHECK (amount > 0),
+  description TEXT,
+  reference TEXT,
+  attachment_file_id TEXT REFERENCES file_assets(id),
+  created_by_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_structclaim_structure ON structure_claims(structure_id);
+CREATE INDEX IF NOT EXISTS idx_structclaim_component ON structure_claims(component_id);
+CREATE INDEX IF NOT EXISTS idx_structclaim_date ON structure_claims(claim_date);

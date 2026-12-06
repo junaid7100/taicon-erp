@@ -57,11 +57,11 @@ export const NAV: NavGroup[] = [
   {
     title: "Operations — Structures",
     links: [
-      { label: "Structures", href: "/structures", roles: ["ADMIN", "CHIEF_ADMIN"], chunk: 6 },
-      { label: "Progress", href: "/structures/progress", roles: ["ADMIN", "CHIEF_ADMIN"], chunk: 6 },
-      { label: "Monthly view", href: "/structures/progress/monthly", roles: ["ADMIN", "CHIEF_ADMIN"], chunk: 6 },
-      { label: "Claims received", href: "/structures/claims", roles: ["ADMIN", "FINANCE", "CHIEF_ADMIN"], chunk: 6 },
-      { label: "Monthly view", href: "/structures/claims/monthly", roles: ["ADMIN", "FINANCE", "CHIEF_ADMIN"], chunk: 6 },
+      { label: "Structures", href: "/structures", roles: ["ADMIN", "CHIEF_ADMIN"], chunk: 0 },
+      { label: "Progress", href: "/structures/progress", roles: ["ADMIN", "CHIEF_ADMIN"], chunk: 0 },
+      { label: "Monthly view", href: "/structures/progress/monthly", roles: ["ADMIN", "CHIEF_ADMIN"], chunk: 0 },
+      { label: "Claims received", href: "/structures/claims", roles: ["ADMIN", "FINANCE", "CHIEF_ADMIN"], chunk: 0 },
+      { label: "Monthly view", href: "/structures/claims/monthly", roles: ["ADMIN", "FINANCE", "CHIEF_ADMIN"], chunk: 0 },
     ],
   },
   {

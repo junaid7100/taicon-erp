@@ -159,6 +159,7 @@ model Company {
   equipment            Equipment[]
   inventoryItems       InventoryItem[]
   inventoryStores      InventoryStore[]
+  structures           Structure[]
 
   @@map("companies")
 }
@@ -188,6 +189,7 @@ model Project {
   equipmentAllocations EquipmentAllocation[]
   equipmentAttendance  EquipmentAttendance[]
   inventoryStores      InventoryStore[]
+  structures           Structure[]
 
   @@index([companyId])
   @@map("projects")
@@ -209,20 +211,24 @@ model MasterListValue {
   createdAt   DateTime       @default(now()) @map("created_at")
   updatedAt   DateTime       @updatedAt @map("updated_at")
 
-  occupationRequirements      OccupationRequirement[] @relation("ReqOccupation")
-  documentRequirements        OccupationRequirement[] @relation("ReqDocument")
-  employeesAsOccupation       Employee[]              @relation("EmployeeOccupation")
-  employeeDocumentsAsType     EmployeeDocument[]      @relation("DocumentTypeDocs")
-  deductionsAsType            EmployeeDeduction[]     @relation("DeductionType")
-  expensesAsCategory          Expense[]               @relation("ExpenseCategory")
-  expensesAsPaymentMethod     Expense[]               @relation("ExpensePaymentMethod")
-  expensesAsGaCategory        Expense[]               @relation("ExpenseGaCategory")
-  equipmentAsType             Equipment[]             @relation("EquipmentType")
-  equipmentAttendanceAsStatus EquipmentAttendance[]   @relation("EquipmentAttendanceStatus")
-  equipmentDocumentsAsType    EquipmentDocument[]     @relation("EquipmentDocumentType")
-  vendorPaymentsAsMethod      VendorPayment[]         @relation("VendorPaymentMethod")
-  itemsAsCategory             InventoryItem[]         @relation("InventoryItemCategory")
-  itemsAsUnit                 InventoryItem[]         @relation("InventoryItemUnit")
+  occupationRequirements      OccupationRequirement[]  @relation("ReqOccupation")
+  documentRequirements        OccupationRequirement[]  @relation("ReqDocument")
+  employeesAsOccupation       Employee[]               @relation("EmployeeOccupation")
+  employeeDocumentsAsType     EmployeeDocument[]       @relation("DocumentTypeDocs")
+  deductionsAsType            EmployeeDeduction[]      @relation("DeductionType")
+  expensesAsCategory          Expense[]                @relation("ExpenseCategory")
+  expensesAsPaymentMethod     Expense[]                @relation("ExpensePaymentMethod")
+  expensesAsGaCategory        Expense[]                @relation("ExpenseGaCategory")
+  equipmentAsType             Equipment[]              @relation("EquipmentType")
+  equipmentAttendanceAsStatus EquipmentAttendance[]    @relation("EquipmentAttendanceStatus")
+  equipmentDocumentsAsType    EquipmentDocument[]      @relation("EquipmentDocumentType")
+  vendorPaymentsAsMethod      VendorPayment[]          @relation("VendorPaymentMethod")
+  itemsAsCategory             InventoryItem[]          @relation("InventoryItemCategory")
+  itemsAsUnit                 InventoryItem[]          @relation("InventoryItemUnit")
+  structuresAsType            Structure[]              @relation("StructureType")
+  structureComponents         StructureComponent[]     @relation("StructureComponent")
+  structureProgressComponents StructureProgressEntry[] @relation("ProgressComponent")
+  structureClaimsComponents   StructureClaim[]         @relation("ClaimComponent")
 
   @@unique([type, label])
   @@index([type, isActive])
@@ -978,6 +984,12 @@ enum ReturnCondition {
   DAMAGED
 }
 
+enum ProgressStatus {
+  NOT_STARTED
+  PARTIALLY_COMPLETE
+  COMPLETE
+}
+
 // Spec §12 — an item is the master record; the stockable unit is an item +
 // one variant (sizes or colours, one at a time — never fixed size columns,
 // spec §1). Re-issue interval in days (e.g. uniform 4 months = 120 days,
@@ -1171,4 +1183,111 @@ model InventoryAdjustment {
   @@index([itemId])
   @@index([adjustmentDate])
   @@map("inventory_adjustments")
+}
+
+// Spec §13 — a structure is one physical structure (tower, substation
+// structure, other) belonging to exactly one company/project. Reference is
+// unique per company. Total weight is in tonnes.
+model Structure {
+  id          String          @id @default(cuid())
+  reference   String          @map("reference")
+  typeId      String          @map("type_id")
+  type        MasterListValue @relation("StructureType", fields: [typeId], references: [id])
+  companyId   String          @map("company_id")
+  company     Company         @relation(fields: [companyId], references: [id])
+  projectId   String?         @map("project_id")
+  project     Project?        @relation(fields: [projectId], references: [id])
+  location    String?
+  totalWeight Float           @map("total_weight") // tonnes
+  isActive    Boolean         @default(true) @map("is_active")
+  createdById String?         @map("created_by_id")
+  createdAt   DateTime        @default(now()) @map("created_at")
+  updatedAt   DateTime        @updatedAt @map("updated_at")
+
+  components StructureComponent[]
+  progress   StructureProgressEntry[]
+  claims     StructureClaim[]
+
+  @@unique([companyId, reference])
+  @@index([companyId])
+  @@index([projectId])
+  @@index([typeId])
+  @@map("structures")
+}
+
+// Spec §13 — the work components that apply to a structure, each with a
+// planned weight in tonnes. The phase breakdown is a CONFIGURABLE
+// placeholder (spec §13 itself says it must be confirmed by TAICON): the
+// component list comes from the WORK_COMPONENT Master Data values, whose
+// `weight` field (tonnes) is the configurable default planned weight —
+// Chief Admin sets it in Master Data, and a structure can override it
+// per component here. Claim amounts are recorded per component, so a
+// claim can be tied to a completed portion.
+model StructureComponent {
+  id            String          @id @default(cuid())
+  structureId   String          @map("structure_id")
+  structure     Structure       @relation(fields: [structureId], references: [id])
+  componentId   String          @map("component_id")
+  component     MasterListValue @relation("StructureComponent", fields: [componentId], references: [id])
+  plannedWeight Float           @map("planned_weight") // tonnes
+  createdById   String?         @map("created_by_id")
+  createdAt     DateTime        @default(now()) @map("created_at")
+  updatedAt     DateTime        @updatedAt @map("updated_at")
+
+  @@unique([structureId, componentId])
+  @@index([structureId])
+  @@index([componentId])
+  @@map("structure_components")
+}
+
+// Spec §13 — dated progress entries, per structure (componentId null) or
+// per work component. Status: Not Started / Partially Complete /
+// Complete — "click a status to advance it". Progress entries are dated
+// and audited. Changing progress NEVER changes money, and money never
+// changes progress — there is no money field on this model by design.
+model StructureProgressEntry {
+  id           String           @id @default(cuid())
+  structureId  String           @map("structure_id")
+  structure    Structure        @relation(fields: [structureId], references: [id])
+  componentId  String?          @map("component_id")
+  component    MasterListValue? @relation("ProgressComponent", fields: [componentId], references: [id])
+  progressDate DateTime         @map("progress_date") // stored as YYYY-MM-DD
+  status       ProgressStatus
+  note         String?
+  createdById  String?          @map("created_by_id")
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+
+  @@index([structureId])
+  @@index([componentId])
+  @@index([progressDate])
+  @@map("structure_progress_entries")
+}
+
+// Spec §13 — claims received (payment actually received for completed
+// work). CORE RULE: Completed = physical work finished; Claimed =
+// payment actually received. A claim creates PROJECT REVENUE but does
+// NOT change physical progress — there is no progress field on this
+// model by design, and recording a claim never writes a progress entry.
+// A claim is tied to a structure and, where applicable, to the work
+// component whose completed portion was paid for.
+model StructureClaim {
+  id               String           @id @default(cuid())
+  structureId      String           @map("structure_id")
+  structure        Structure        @relation(fields: [structureId], references: [id])
+  componentId      String?          @map("component_id")
+  component        MasterListValue? @relation("ClaimComponent", fields: [componentId], references: [id])
+  claimDate        DateTime         @map("claim_date") // stored as YYYY-MM-DD
+  amount           Float // SAR — project revenue (Chunk 7 reads this)
+  description      String?
+  reference        String?
+  attachmentFileId String?          @map("attachment_file_id") // Chunk 0 file API
+  createdById      String?          @map("created_by_id")
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+
+  @@index([structureId])
+  @@index([componentId])
+  @@index([claimDate])
+  @@map("structure_claims")
 }

@@ -581,3 +581,93 @@ export function seedInventoryData(db: SeedDatabase, now: string): void {
     );
   }
 }
+
+// Chunk 6 structures seed (spec §13, example reproduced exactly).
+// The WORK_COMPONENT Master Data weights are the configurable phase
+// weights (tonnes) — set here only where no weight is set yet, so a
+// manual change by Chief Admin in Master Data is never overwritten:
+//   Base Erection 12 t, Upper Erection 18 t, Tightening 2 t.
+// One structure, Tower 124 (Tower, TAICON, company level — no projects
+// are seeded yet, location Hail, total weight 32 t = 12 + 18 + 2):
+//   - Base Erection: planned 12 t, progress COMPLETE 2026-12-08.
+//   - Upper Erection: planned 18 t, progress PARTIALLY_COMPLETE 2026-12-10.
+//   - Tightening: planned 2 t, no progress entry yet → Not Started.
+//   - Overall status is therefore Partially Complete (derived).
+//   - Claim: SAR 25,000 received 2026-12-09 for the completed base
+//     portion, recorded against Tower 124 → Base Erection. The tower is
+//     NOT marked fully complete — payment creates revenue, not progress.
+export const TEST_STRUCTURES = {
+  componentWeights: [
+    { label: "Base Erection", weight: 12 },
+    { label: "Upper Erection", weight: 18 },
+    { label: "Tightening", weight: 2 },
+  ],
+  structure: {
+    id: "c-struct-seed-1", reference: "Tower 124", type: "Tower",
+    location: "Hail", totalWeight: 32,
+    components: [
+      { label: "Base Erection", plannedWeight: 12 },
+      { label: "Upper Erection", plannedWeight: 18 },
+      { label: "Tightening", plannedWeight: 2 },
+    ],
+  },
+  progress: [
+    { id: "c-structprog-seed-1", component: "Base Erection", date: "2026-12-08", status: "COMPLETE", note: "Base erection finished" },
+    { id: "c-structprog-seed-2", component: "Upper Erection", date: "2026-12-10", status: "PARTIALLY_COMPLETE", note: "Upper erection in progress" },
+  ],
+  claim: {
+    id: "c-claim-seed-1", component: "Base Erection", date: "2026-12-09", amount: 25000,
+    description: "Payment received for the completed base erection portion",
+    reference: "CLM-2026-12-001",
+  },
+} as const;
+
+/**
+ * Seed the Chunk 6 structures test data. Idempotent: the component-weight
+ * fill runs every time (only values with no weight set are touched); the
+ * structure, progress entries and claim are inserted only when no
+ * structure exists yet. Called by BOTH seed paths (lib/db.ts seedIfEmpty
+ * and lib/seed.ts), after seedInventoryData, so local and live seeds
+ * agree — the same shared-source rule as Chunks 1–5.
+ */
+export function seedStructuresData(db: SeedDatabase, now: string): void {
+  for (const c of TEST_STRUCTURES.componentWeights) {
+    db.prepare(
+      "UPDATE master_list_values SET weight = ? WHERE type = 'WORK_COMPONENT' AND label = ? AND weight IS NULL"
+    ).run(c.weight, c.label);
+  }
+  const count = db.prepare("SELECT COUNT(*) AS n FROM structures").get() as { n: number };
+  if (count.n > 0) return;
+  const company = db.prepare("SELECT id FROM companies WHERE name = 'TAICON'").get() as { id: string } | undefined;
+  if (!company) return;
+  const mvId = (type: string, label: string): string => {
+    const row = db.prepare("SELECT id FROM master_list_values WHERE type=? AND label=?").get(type, label) as { id: string } | undefined;
+    if (!row) throw new Error(`Seed master value missing: ${type} / ${label}`);
+    return row.id;
+  };
+  const s = TEST_STRUCTURES.structure;
+  db.prepare(
+    `INSERT OR IGNORE INTO structures (id, reference, type_id, company_id, project_id, location, total_weight, is_active, created_by_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, NULL, ?, ?, 1, NULL, ?, ?)`
+  ).run(s.id, s.reference, mvId("STRUCTURE_TYPE", s.type), company.id, s.location, s.totalWeight, now, now);
+  const componentIdByLabel = new Map<string, string>();
+  for (const c of s.components) {
+    const componentId = mvId("WORK_COMPONENT", c.label);
+    componentIdByLabel.set(c.label, componentId);
+    db.prepare(
+      `INSERT OR IGNORE INTO structure_components (id, structure_id, component_id, planned_weight, created_by_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, NULL, ?, ?)`
+    ).run(`c-structcomp-seed-${c.label.replace(/[^A-Za-z]/g, "").toLowerCase()}`, s.id, componentId, c.plannedWeight, now, now);
+  }
+  for (const p of TEST_STRUCTURES.progress) {
+    db.prepare(
+      `INSERT OR IGNORE INTO structure_progress_entries (id, structure_id, component_id, progress_date, status, note, created_by_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)`
+    ).run(p.id, s.id, componentIdByLabel.get(p.component), p.date, p.status, p.note, now, now);
+  }
+  const cl = TEST_STRUCTURES.claim;
+  db.prepare(
+    `INSERT OR IGNORE INTO structure_claims (id, structure_id, component_id, claim_date, amount, description, reference, attachment_file_id, created_by_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?)`
+  ).run(cl.id, s.id, componentIdByLabel.get(cl.component), cl.date, cl.amount, cl.description, cl.reference, now, now);
+}
