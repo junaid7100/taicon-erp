@@ -282,3 +282,167 @@ export const MASTER_DATA_SEED: Record<string, string[]> = {
   DEDUCTION_TYPE: ["Violation Penalty", "Traffic Violation", "Early Uniform / PPE Issue", "Other"],
   GA_CATEGORY: ["Registration", "Chamber", "Tax", "Zakat", "GOSI", "Muqeem", "Qiwa", "Tamm", "Bank Fees", "Mudad", "Labour / Jawazat", "Insurance", "Vehicle Services", "Legal Expenses", "Office Rent", "Domain", "Subscriptions", "Air Tickets", "Other"],
 };
+
+// Chunk 4 equipment seed (spec §9–§11, examples reproduced exactly).
+// One rental vendor (Hail Heavy Equipment Rental), one rented crane and
+// one company-owned Hilux, with December 2026 attendance that reproduces
+// both spec worked examples:
+//   - Rented crane: monthly rent SAR 57,000, 20 used days in Dec 2026 →
+//     effective cost SAR 2,850 per used day (spec §10.1). Plus 2 idle days
+//     and 1 breakdown day, so the monthly view shows all three counts.
+//   - Owned Hilux: internal monthly cost SAR 30,000, 22 used days and
+//     8 idle days in Dec 2026 → daily internal cost SAR 1,000, idle
+//     expense SAR 8,000 (spec §11).
+// Compliance documents show every expiry state as of Dec 2026: the
+// crane's Operator TUV expires 2026-12-20 (Expiring Soon), the Hilux's
+// Insurance expires 2026-12-10 (Urgent), the crane's Insurance expires
+// 2027-06-01 (Normal).
+// Vendor money (Dec 2026): one repair deduction SAR 4,000 (RECORDED) and
+// one advance SAR 2,000 (2026-12-05). The December vendor account is
+// therefore Gross 57,000 − applied 0 − prior advances 2,000 = SAR 55,000
+// payable, paid 0, balance 55,000. The spec §10.3 September example
+// (57,000 − 4,000 − 2,000 = 51,000) is reproduced by the Chunk 4 tests
+// with September test data, not by the seed.
+export const TEST_EQUIPMENT = {
+  vendor: {
+    id: "c-vendor-seed-1", name: "Hail Heavy Equipment Rental", contactPerson: "Khalid Al-Rashid",
+    phone: "+966 55 444 5555", email: "rentals@hailheavy.example.com", address: "Hail Industrial City",
+  },
+  rented: {
+    id: "c-eq-seed-1", code: "EQ-0001", type: "Crane", registrationNo: "CRN-130-01", capacity: "130T",
+    make: "Liebherr", model: "LTM 1130-5.1", monthlyRate: 57000, vatRate: 15,
+    operatorName: "Saleem Khan", operatorContact: "+966 55 666 7777", operatorIqama: "4567890123",
+    operatorLicenceNo: "OP-TUV-2210", operatorLicenceExpiry: "2027-02-01",
+  },
+  owned: {
+    id: "c-eq-seed-2", code: "EQ-0002", type: "Hilux", registrationNo: "HLX-204", capacity: "Pickup 4x4",
+    make: "Toyota", model: "Hilux 2.8", internalMonthlyCost: 30000,
+    operatorName: "Rajesh Kumar", operatorContact: "+966 55 333 4444", operatorIqama: "3456789012",
+    operatorLicenceNo: "DL-55210", operatorLicenceExpiry: "2026-12-01",
+  },
+  // Attendance is seeded as day lists (1–31) per equipment for Dec 2026.
+  attendance: {
+    rentedUsed: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
+    rentedIdle: [21, 22],
+    rentedDown: [23],
+    ownedUsed: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22],
+    ownedIdle: [23, 24, 25, 26, 27, 28, 29, 30],
+  },
+  documents: [
+    { id: "c-eqdoc-seed-1", equipmentCode: "EQ-0001", type: "Operator TUV", number: "TUV-7781", issue: "2026-02-01", expiry: "2026-12-20" },
+    { id: "c-eqdoc-seed-2", equipmentCode: "EQ-0001", type: "Insurance", number: "INS-CRN-01", issue: "2026-06-01", expiry: "2027-06-01" },
+    { id: "c-eqdoc-seed-3", equipmentCode: "EQ-0002", type: "Insurance", number: "INS-HLX-02", issue: "2026-06-01", expiry: "2026-12-10" },
+  ],
+  deduction: { id: "c-vded-seed-1", date: "2026-12-03", amount: 4000, reason: "Hydraulic hose repair paid by TAICON", reference: "REP-2026-12-001" },
+  advance: { id: "c-vadv-seed-1", date: "2026-12-05", amount: 2000, reason: "Advance against December rent", reference: "ADV-V-2026-12-001" },
+} as const;
+
+// Equipment status classification codes (spec §9.2). Written into the
+// EQUIPMENT_STATUS Master Data values' `code` field where no code is set
+// yet, so Chief Admin can re-classify a status later in Master Data and
+// the seed never overwrites a manual change.
+export const EQUIPMENT_STATUS_CODES: [string, string][] = [
+  ["Present", "USED"],
+  ["Absent", "IDLE"],
+  ["Idle", "IDLE"],
+  ["Breakdown", "DOWN"],
+  ["Maintenance", "DOWN"],
+  ["Not Joined", "OFF_HIRE"],
+  ["Off-Hire", "OFF_HIRE"],
+];
+
+/**
+ * Seed the Chunk 4 equipment test data. Idempotent: runs only when no
+ * equipment exists yet. Called by BOTH seed paths (lib/db.ts seedIfEmpty
+ * and lib/seed.ts), after seedFinanceData, so local and live seeds agree
+ * — the same shared-source rule as Chunks 1–3. The status-code fill runs
+ * every time (it only touches values with no code set).
+ */
+export function seedEquipmentData(db: SeedDatabase, now: string): void {
+  for (const [label, code] of EQUIPMENT_STATUS_CODES) {
+    db.prepare(
+      "UPDATE master_list_values SET code = ? WHERE type = 'EQUIPMENT_STATUS' AND label = ? AND (code IS NULL OR code = '')"
+    ).run(code, label);
+  }
+  const count = db.prepare("SELECT COUNT(*) AS n FROM equipment").get() as { n: number };
+  if (count.n > 0) return;
+  const company = db.prepare("SELECT id FROM companies WHERE name = 'TAICON'").get() as { id: string } | undefined;
+  if (!company) return;
+  const mvId = (type: string, label: string): string => {
+    const row = db.prepare("SELECT id FROM master_list_values WHERE type=? AND label=?").get(type, label) as { id: string } | undefined;
+    if (!row) throw new Error(`Seed master value missing: ${type} / ${label}`);
+    return row.id;
+  };
+  const v = TEST_EQUIPMENT.vendor;
+  db.prepare(
+    `INSERT OR IGNORE INTO vendors (id, company_id, name, contact_person, phone, email, address, notes, is_active, created_by_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'Seed vendor — Chunk 4', 1, NULL, ?, ?)`
+  ).run(v.id, company.id, v.name, v.contactPerson, v.phone, v.email, v.address, now, now);
+  const r = TEST_EQUIPMENT.rented;
+  db.prepare(
+    `INSERT OR IGNORE INTO equipment (id, equipment_code, company_id, project_id, vendor_id, ownership, type_id,
+       registration_no, capacity, make, model, operator_name, operator_contact, operator_iqama,
+       operator_licence_no, operator_licence_expiry, rate_basis, monthly_rate, daily_rate, internal_monthly_cost,
+       vat_rate, external_rental, is_active, created_by_id, created_at, updated_at)
+     VALUES (?, ?, ?, NULL, ?, 'RENTAL', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'MONTHLY', ?, NULL, NULL, ?, 0, 1, NULL, ?, ?)`
+  ).run(
+    r.id, r.code, company.id, v.id, mvId("EQUIPMENT_TYPE", r.type), r.registrationNo, r.capacity,
+    r.make, r.model, r.operatorName, r.operatorContact, r.operatorIqama, r.operatorLicenceNo,
+    r.operatorLicenceExpiry, r.monthlyRate, r.vatRate, now, now
+  );
+  const o = TEST_EQUIPMENT.owned;
+  db.prepare(
+    `INSERT OR IGNORE INTO equipment (id, equipment_code, company_id, project_id, vendor_id, ownership, type_id,
+       registration_no, capacity, make, model, operator_name, operator_contact, operator_iqama,
+       operator_licence_no, operator_licence_expiry, rate_basis, monthly_rate, daily_rate, internal_monthly_cost,
+       vat_rate, external_rental, is_active, created_by_id, created_at, updated_at)
+     VALUES (?, ?, ?, NULL, NULL, 'COMPANY_OWNED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'MONTHLY', NULL, NULL, ?, NULL, 0, 1, NULL, ?, ?)`
+  ).run(
+    o.id, o.code, company.id, mvId("EQUIPMENT_TYPE", o.type), o.registrationNo, o.capacity,
+    o.make, o.model, o.operatorName, o.operatorContact, o.operatorIqama, o.operatorLicenceNo,
+    o.operatorLicenceExpiry, o.internalMonthlyCost, now, now
+  );
+  // Company-level allocation rows (project NULL) so the allocation
+  // history starts at the seed date, the same pattern as employees.
+  for (const eqId of [r.id, o.id]) {
+    db.prepare(
+      `INSERT OR IGNORE INTO equipment_allocations (id, equipment_id, project_id, allocated_from, allocated_to, notes, created_by_id, created_at)
+       VALUES (?, ?, NULL, '2026-12-01', NULL, 'Seed allocation — company level', NULL, ?)`
+    ).run(`c-eqalloc-seed-${eqId === r.id ? "1" : "2"}`, eqId, now);
+  }
+  // December 2026 attendance: Present = used, Idle = idle, Breakdown = down.
+  const statusId = (label: string): string => mvId("EQUIPMENT_STATUS", label);
+  const att = TEST_EQUIPMENT.attendance;
+  let n = 0;
+  const insertAtt = (eqId: string, day: number, status: string) => {
+    n += 1;
+    db.prepare(
+      `INSERT OR IGNORE INTO equipment_attendance (id, equipment_id, project_id, work_date, status_id, comment, entered_by_id, created_at, updated_at)
+       VALUES (?, ?, NULL, ?, ?, NULL, NULL, ?, ?)`
+    ).run(`c-eqatt-seed-${n}`, eqId, `2026-12-${String(day).padStart(2, "0")}`, statusId(status), now, now);
+  };
+  for (const d of att.rentedUsed) insertAtt(r.id, d, "Present");
+  for (const d of att.rentedIdle) insertAtt(r.id, d, "Idle");
+  for (const d of att.rentedDown) insertAtt(r.id, d, "Breakdown");
+  for (const d of att.ownedUsed) insertAtt(o.id, d, "Present");
+  for (const d of att.ownedIdle) insertAtt(o.id, d, "Idle");
+  // Compliance documents (Chunk 1 expiry engine, 30-day alerts).
+  for (const d of TEST_EQUIPMENT.documents) {
+    const eqId = d.equipmentCode === "EQ-0001" ? r.id : o.id;
+    db.prepare(
+      `INSERT OR IGNORE INTO equipment_documents (id, equipment_id, document_type_id, document_number, issue_date, expiry_date, file_id, is_active, created_by_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, NULL, 1, NULL, ?, ?)`
+    ).run(d.id, eqId, mvId("DOCUMENT_TYPE", d.type), d.number, d.issue, d.expiry, now, now);
+  }
+  // Vendor repair deduction (RECORDED) + vendor advance (Dec 2026).
+  const ded = TEST_EQUIPMENT.deduction;
+  db.prepare(
+    `INSERT OR IGNORE INTO vendor_deductions (id, vendor_id, equipment_id, deduction_date, amount, applied_amount, reason, reference, status, cancel_reason, created_by_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, 0, ?, ?, 'RECORDED', NULL, NULL, ?, ?)`
+  ).run(ded.id, v.id, r.id, ded.date, ded.amount, ded.reason, ded.reference, now, now);
+  const adv = TEST_EQUIPMENT.advance;
+  db.prepare(
+    `INSERT OR IGNORE INTO vendor_advances (id, vendor_id, advance_date, amount, reason, reference, applied_in_month, created_by_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?)`
+  ).run(adv.id, v.id, adv.date, adv.amount, adv.reason, adv.reference, now, now);
+}

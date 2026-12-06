@@ -98,6 +98,27 @@ enum TaxType {
   NON_VAT
 }
 
+// Spec §9.1 — equipment ownership.
+enum EquipmentOwnership {
+  RENTAL
+  COMPANY_OWNED
+}
+
+// Spec §9.1 / §10.2 — commercial rule: monthly or daily rate.
+enum EquipmentRateBasis {
+  MONTHLY
+  DAILY
+}
+
+// Spec §10.3 — repair / vendor deduction lifecycle.
+enum DeductionStatus {
+  RECORDED
+  PENDING
+  PARTIALLY_APPLIED
+  APPLIED
+  CANCELLED
+}
+
 model User {
   id             String         @id @default(cuid())
   fullName       String         @map("full_name")
@@ -134,6 +155,8 @@ model Company {
   payrollRuns          PayrollRun[]
   pettyCashAllocations PettyCashAllocation[]
   expenses             Expense[]
+  vendors              Vendor[]
+  equipment            Equipment[]
 
   @@map("companies")
 }
@@ -159,6 +182,9 @@ model Project {
 
   pettyCashAllocations PettyCashAllocation[]
   expenses             Expense[]
+  equipment            Equipment[]
+  equipmentAllocations EquipmentAllocation[]
+  equipmentAttendance  EquipmentAttendance[]
 
   @@index([companyId])
   @@map("projects")
@@ -180,14 +206,18 @@ model MasterListValue {
   createdAt   DateTime       @default(now()) @map("created_at")
   updatedAt   DateTime       @updatedAt @map("updated_at")
 
-  occupationRequirements  OccupationRequirement[] @relation("ReqOccupation")
-  documentRequirements    OccupationRequirement[] @relation("ReqDocument")
-  employeesAsOccupation   Employee[]              @relation("EmployeeOccupation")
-  employeeDocumentsAsType EmployeeDocument[]      @relation("DocumentTypeDocs")
-  deductionsAsType        EmployeeDeduction[]     @relation("DeductionType")
-  expensesAsCategory      Expense[]               @relation("ExpenseCategory")
-  expensesAsPaymentMethod Expense[]               @relation("ExpensePaymentMethod")
-  expensesAsGaCategory    Expense[]               @relation("ExpenseGaCategory")
+  occupationRequirements      OccupationRequirement[] @relation("ReqOccupation")
+  documentRequirements        OccupationRequirement[] @relation("ReqDocument")
+  employeesAsOccupation       Employee[]              @relation("EmployeeOccupation")
+  employeeDocumentsAsType     EmployeeDocument[]      @relation("DocumentTypeDocs")
+  deductionsAsType            EmployeeDeduction[]     @relation("DeductionType")
+  expensesAsCategory          Expense[]               @relation("ExpenseCategory")
+  expensesAsPaymentMethod     Expense[]               @relation("ExpensePaymentMethod")
+  expensesAsGaCategory        Expense[]               @relation("ExpenseGaCategory")
+  equipmentAsType             Equipment[]             @relation("EquipmentType")
+  equipmentAttendanceAsStatus EquipmentAttendance[]   @relation("EquipmentAttendanceStatus")
+  equipmentDocumentsAsType    EquipmentDocument[]     @relation("EquipmentDocumentType")
+  vendorPaymentsAsMethod      VendorPayment[]         @relation("VendorPaymentMethod")
 
   @@unique([type, label])
   @@index([type, isActive])
@@ -644,4 +674,290 @@ model ConfigValue {
   updatedAt DateTime @updatedAt @map("updated_at")
 
   @@map("config_values")
+}
+
+// Spec §9.1 / §10 — rental vendor (owner of rented equipment). Vendors
+// have no ERP login (spec §1/§3); the register holds contact details only.
+// Financials (deductions, advances, payments, account) live in the
+// VendorDeduction / VendorAdvance / VendorPayment models below.
+model Vendor {
+  id            String   @id @default(cuid())
+  companyId     String   @map("company_id")
+  company       Company  @relation(fields: [companyId], references: [id])
+  name          String
+  contactPerson String?  @map("contact_person")
+  phone         String?
+  email         String?
+  address       String?
+  notes         String?
+  isActive      Boolean  @default(true) @map("is_active")
+  createdById   String?  @map("created_by_id")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  equipment  Equipment[]
+  deductions VendorDeduction[]
+  advances   VendorAdvance[]
+  payments   VendorPayment[]
+
+  @@index([companyId])
+  @@map("vendors")
+}
+
+// Spec §9.1 — equipment master. The record is never duplicated on
+// transfer; a project change writes an EquipmentAllocation row (history)
+// and updates projectId, the same pattern as employees (Chunk 1).
+// Commercial fields are Finance-owned (spec §3): monthlyRate / dailyRate /
+// internalMonthlyCost / vatRate. Operational fields are Admin-owned.
+//   - RENTAL: vendorId required, rateBasis MONTHLY (monthlyRate) or DAILY
+//     (dailyRate); VAT applies to the rent (vatRate, default 15).
+//   - COMPANY_OWNED: vendorId null (owner is the company),
+//     internalMonthlyCost drives the internal costing (spec §11); no VAT.
+// externalRental = 1 means the asset is rented out externally: its used
+// days count as utilised, not idle, and the income is entered by Finance
+// as a money-in ledger entry (Chunk 7).
+model Equipment {
+  id                    String             @id @default(cuid())
+  equipmentCode         String             @unique @map("equipment_code") // EQ-0001, …
+  companyId             String             @map("company_id")
+  company               Company            @relation(fields: [companyId], references: [id])
+  projectId             String?            @map("project_id")
+  project               Project?           @relation(fields: [projectId], references: [id])
+  vendorId              String?            @map("vendor_id")
+  vendor                Vendor?            @relation(fields: [vendorId], references: [id])
+  ownership             EquipmentOwnership
+  typeId                String             @map("type_id")
+  type                  MasterListValue    @relation("EquipmentType", fields: [typeId], references: [id])
+  registrationNo        String?            @map("registration_no")
+  capacity              String?
+  make                  String?
+  model                 String?
+  operatorName          String?            @map("operator_name")
+  operatorContact       String?            @map("operator_contact")
+  operatorIqama         String?            @map("operator_iqama")
+  operatorLicenceNo     String?            @map("operator_licence_no")
+  operatorLicenceExpiry DateTime?          @map("operator_licence_expiry")
+  rateBasis             EquipmentRateBasis @map("rate_basis")
+  monthlyRate           Float?             @map("monthly_rate")
+  dailyRate             Float?             @map("daily_rate")
+  internalMonthlyCost   Float?             @map("internal_monthly_cost")
+  vatRate               Float?             @map("vat_rate")
+  externalRental        Boolean            @default(false) @map("external_rental")
+  isActive              Boolean            @default(true) @map("is_active")
+  createdById           String?            @map("created_by_id")
+  createdAt             DateTime           @default(now()) @map("created_at")
+  updatedAt             DateTime           @updatedAt @map("updated_at")
+
+  allocations EquipmentAllocation[]
+  documents   EquipmentDocument[]
+  attendance  EquipmentAttendance[]
+  timesheets  EquipmentTimesheet[]
+  deductions  VendorDeduction[]
+
+  @@index([companyId])
+  @@index([projectId])
+  @@index([vendorId])
+  @@index([typeId])
+  @@map("equipment")
+}
+
+// Spec §9.1 — project allocation history. One row per allocation period;
+// the current allocation is the row with allocatedTo null. A transfer
+// closes the old row (allocatedTo = transfer date) and opens a new one.
+model EquipmentAllocation {
+  id            String    @id @default(cuid())
+  equipmentId   String    @map("equipment_id")
+  equipment     Equipment @relation(fields: [equipmentId], references: [id])
+  projectId     String?   @map("project_id")
+  project       Project?  @relation(fields: [projectId], references: [id])
+  allocatedFrom DateTime  @map("allocated_from") // stored as YYYY-MM-DD
+  allocatedTo   DateTime? @map("allocated_to") // null = current allocation
+  notes         String?
+  createdById   String?   @map("created_by_id")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@index([equipmentId])
+  @@index([projectId])
+  @@map("equipment_allocations")
+}
+
+// Spec §9.1 — compliance documents (inspection, insurance, Fahas, TUV,
+// other configurable DOCUMENT_TYPE values). Expiry states reuse the
+// Chunk 1 engine (lib/expiry.ts, 30-day alerts). A replacement
+// deactivates the old row of the same type instead of deleting it, so
+// history stays traceable — same pattern as employee documents (Chunk 1).
+model EquipmentDocument {
+  id             String          @id @default(cuid())
+  equipmentId    String          @map("equipment_id")
+  equipment      Equipment       @relation(fields: [equipmentId], references: [id])
+  documentTypeId String          @map("document_type_id")
+  documentType   MasterListValue @relation("EquipmentDocumentType", fields: [documentTypeId], references: [id])
+  documentNumber String?         @map("document_number")
+  issueDate      DateTime?       @map("issue_date")
+  expiryDate     DateTime?       @map("expiry_date")
+  fileId         String?         @map("file_id")
+  isActive       Boolean         @default(true) @map("is_active")
+  createdById    String?         @map("created_by_id")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+
+  @@index([equipmentId])
+  @@index([documentTypeId])
+  @@index([expiryDate])
+  @@map("equipment_documents")
+}
+
+// Spec §9.2 — equipment attendance, by date + project. One record per
+// equipment per date per project (unique index in the SQLite DDL);
+// re-entering the same day updates, never duplicates. The status is an
+// EQUIPMENT_STATUS Master Data value; each status is classified (its
+// `code`, configurable by Chief Admin in Master Data) as USED,
+// USED_NON_BILLABLE, IDLE, DOWN or OFF_HIRE — see lib/equipment.ts.
+model EquipmentAttendance {
+  id          String          @id @default(cuid())
+  equipmentId String          @map("equipment_id")
+  equipment   Equipment       @relation(fields: [equipmentId], references: [id])
+  projectId   String?         @map("project_id")
+  project     Project?        @relation(fields: [projectId], references: [id])
+  workDate    DateTime        @map("work_date") // stored as YYYY-MM-DD
+  statusId    String          @map("status_id")
+  status      MasterListValue @relation("EquipmentAttendanceStatus", fields: [statusId], references: [id])
+  comment     String?
+  enteredById String?         @map("entered_by_id")
+  createdAt   DateTime        @default(now()) @map("created_at")
+  updatedAt   DateTime        @updatedAt @map("updated_at")
+
+  @@index([equipmentId, workDate])
+  @@index([projectId, workDate])
+  @@map("equipment_attendance")
+}
+
+// Spec §10–§11 — monthly timesheet snapshot, generated (and
+// re-generated) by Finance from attendance + rates. The live computation
+// is computeTimesheet() in lib/equipment.ts — the snapshot stores the
+// numbers as of generation, so the month-end record is auditable even if
+// attendance is corrected later. baseAmount is the NON-VAT amount, shown
+// first on the timesheet, followed by the VAT details (spec §10).
+//   - RENTAL MONTHLY: base = monthlyRate; effective cost per used day =
+//     monthlyRate ÷ usedDays (spec §10.1: 57,000 ÷ 20 = 2,850).
+//   - RENTAL DAILY: base = dailyRate × billableDays.
+//   - COMPANY_OWNED: base = dailyInternalCost × (usedDays + idleDays);
+//     idleExpense = dailyInternalCost × idleDays (spec §11: 30,000 ÷ 30 =
+//     1,000/day; 8 idle days → 8,000). No VAT on internal cost.
+model EquipmentTimesheet {
+  id            String    @id @default(cuid())
+  equipmentId   String    @map("equipment_id")
+  equipment     Equipment @relation(fields: [equipmentId], references: [id])
+  month         String // "YYYY-MM"
+  usedDays      Int       @default(0) @map("used_days")
+  idleDays      Int       @default(0) @map("idle_days")
+  downDays      Int       @default(0) @map("down_days")
+  offHireDays   Int       @default(0) @map("off_hire_days")
+  billableDays  Int       @default(0) @map("billable_days")
+  utilisation   Float? // percent, null when no counted days
+  baseAmount    Float     @default(0) @map("base_amount") // non-VAT
+  vatRate       Float?    @map("vat_rate")
+  vatAmount     Float     @default(0) @map("vat_amount")
+  totalAmount   Float     @default(0) @map("total_amount")
+  idleExpense   Float     @default(0) @map("idle_expense") // owned only
+  generatedById String?   @map("generated_by_id")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  @@unique([equipmentId, month])
+  @@index([month])
+  @@map("equipment_timesheets")
+}
+
+// Spec §10.3 — repair / vendor deduction. Recorded against an equipment
+// and its vendor, carried until applied to a later rent payment.
+// Lifecycle: RECORDED → PENDING → PARTIALLY_APPLIED → APPLIED, or
+// CANCELLED (with reason + audit) from RECORDED / PENDING /
+// PARTIALLY_APPLIED. appliedAmount is the sum of the application rows.
+model VendorDeduction {
+  id            String          @id @default(cuid())
+  vendorId      String          @map("vendor_id")
+  vendor        Vendor          @relation(fields: [vendorId], references: [id])
+  equipmentId   String?         @map("equipment_id")
+  equipment     Equipment?      @relation(fields: [equipmentId], references: [id])
+  deductionDate DateTime        @map("deduction_date") // stored as YYYY-MM-DD
+  amount        Float
+  appliedAmount Float           @default(0) @map("applied_amount")
+  reason        String?
+  reference     String?
+  status        DeductionStatus @default(RECORDED)
+  cancelReason  String?         @map("cancel_reason")
+  createdById   String?         @map("created_by_id")
+  createdAt     DateTime        @default(now()) @map("created_at")
+  updatedAt     DateTime        @updatedAt @map("updated_at")
+
+  applications VendorDeductionApplication[]
+
+  @@index([vendorId])
+  @@index([equipmentId])
+  @@index([deductionDate])
+  @@map("vendor_deductions")
+}
+
+// One application of a deduction against a rent month. A deduction may
+// be applied in parts across months (Partially Applied) until fully
+// applied (Applied / Settled).
+model VendorDeductionApplication {
+  id          String          @id @default(cuid())
+  deductionId String          @map("deduction_id")
+  deduction   VendorDeduction @relation(fields: [deductionId], references: [id])
+  month       String // "YYYY-MM" — the rent month it offsets
+  amount      Float
+  appliedById String?         @map("applied_by_id")
+  createdAt   DateTime        @default(now()) @map("created_at")
+
+  @@index([deductionId])
+  @@index([month])
+  @@map("vendor_deduction_applications")
+}
+
+// Spec §10.3 — advance paid to a rental vendor before a rent payment.
+// "Prior advances" for a month = advances dated on or before that
+// month-end that have not been applied to an earlier month's payable.
+// appliedInMonth is set when the advance is consumed by a payment for
+// that month (see lib/equipment.ts vendorAccount + the payments route).
+model VendorAdvance {
+  id             String   @id @default(cuid())
+  vendorId       String   @map("vendor_id")
+  vendor         Vendor   @relation(fields: [vendorId], references: [id])
+  advanceDate    DateTime @map("advance_date") // stored as YYYY-MM-DD
+  amount         Float
+  reason         String?
+  reference      String?
+  appliedInMonth String?  @map("applied_in_month") // "YYYY-MM" or null
+  createdById    String?  @map("created_by_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@index([vendorId])
+  @@index([advanceDate])
+  @@map("vendor_advances")
+}
+
+// Payment to a vendor against one month's payable. Blocked (400) when it
+// exceeds the month's remaining balance (payable − paid), the same
+// computed-balance + hard-block pattern as petty cash (Chunk 3).
+model VendorPayment {
+  id              String          @id @default(cuid())
+  vendorId        String          @map("vendor_id")
+  vendor          Vendor          @relation(fields: [vendorId], references: [id])
+  month           String // "YYYY-MM" — the rent month being paid
+  paymentDate     DateTime        @map("payment_date") // stored as YYYY-MM-DD
+  amount          Float
+  paymentMethodId String          @map("payment_method_id")
+  paymentMethod   MasterListValue @relation("VendorPaymentMethod", fields: [paymentMethodId], references: [id])
+  reference       String?
+  notes           String?
+  createdById     String?         @map("created_by_id")
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+
+  @@index([vendorId])
+  @@index([month])
+  @@map("vendor_payments")
 }

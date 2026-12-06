@@ -361,4 +361,184 @@ CREATE TABLE IF NOT EXISTS petty_cash_advance_links (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_pc_adv_link_alloc ON petty_cash_advance_links(allocation_id);
+
+-- Chunk 4 DDL — equipment register, attendance, timesheets, vendors
+-- (spec §9–§11). Mirrors prisma/schema.prisma (Chunk 4 models).
+CREATE TABLE IF NOT EXISTS vendors (
+  id TEXT PRIMARY KEY,
+  company_id TEXT NOT NULL REFERENCES companies(id),
+  name TEXT NOT NULL,
+  contact_person TEXT,
+  phone TEXT,
+  email TEXT,
+  address TEXT,
+  notes TEXT,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_by_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_vendor_company ON vendors(company_id);
+
+CREATE TABLE IF NOT EXISTS equipment (
+  id TEXT PRIMARY KEY,
+  equipment_code TEXT NOT NULL UNIQUE,
+  company_id TEXT NOT NULL REFERENCES companies(id),
+  project_id TEXT REFERENCES projects(id),
+  vendor_id TEXT REFERENCES vendors(id),
+  ownership TEXT NOT NULL CHECK (ownership IN ('RENTAL','COMPANY_OWNED')),
+  type_id TEXT NOT NULL REFERENCES master_list_values(id),
+  registration_no TEXT,
+  capacity TEXT,
+  make TEXT,
+  model TEXT,
+  operator_name TEXT,
+  operator_contact TEXT,
+  operator_iqama TEXT,
+  operator_licence_no TEXT,
+  operator_licence_expiry TEXT,
+  rate_basis TEXT NOT NULL CHECK (rate_basis IN ('MONTHLY','DAILY')),
+  monthly_rate REAL CHECK (monthly_rate IS NULL OR monthly_rate >= 0),
+  daily_rate REAL CHECK (daily_rate IS NULL OR daily_rate >= 0),
+  internal_monthly_cost REAL CHECK (internal_monthly_cost IS NULL OR internal_monthly_cost >= 0),
+  vat_rate REAL CHECK (vat_rate IS NULL OR vat_rate >= 0),
+  external_rental INTEGER NOT NULL DEFAULT 0,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_by_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((ownership = 'RENTAL' AND vendor_id IS NOT NULL) OR (ownership = 'COMPANY_OWNED' AND vendor_id IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_eq_company ON equipment(company_id);
+CREATE INDEX IF NOT EXISTS idx_eq_project ON equipment(project_id);
+CREATE INDEX IF NOT EXISTS idx_eq_vendor ON equipment(vendor_id);
+CREATE INDEX IF NOT EXISTS idx_eq_type ON equipment(type_id);
+
+CREATE TABLE IF NOT EXISTS equipment_allocations (
+  id TEXT PRIMARY KEY,
+  equipment_id TEXT NOT NULL REFERENCES equipment(id),
+  project_id TEXT REFERENCES projects(id),
+  allocated_from TEXT NOT NULL,
+  allocated_to TEXT,
+  notes TEXT,
+  created_by_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_eq_alloc_eq ON equipment_allocations(equipment_id);
+CREATE INDEX IF NOT EXISTS idx_eq_alloc_project ON equipment_allocations(project_id);
+
+CREATE TABLE IF NOT EXISTS equipment_documents (
+  id TEXT PRIMARY KEY,
+  equipment_id TEXT NOT NULL REFERENCES equipment(id),
+  document_type_id TEXT NOT NULL REFERENCES master_list_values(id),
+  document_number TEXT,
+  issue_date TEXT,
+  expiry_date TEXT,
+  file_id TEXT REFERENCES file_assets(id),
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_by_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_eq_doc_eq ON equipment_documents(equipment_id);
+CREATE INDEX IF NOT EXISTS idx_eq_doc_type ON equipment_documents(document_type_id);
+CREATE INDEX IF NOT EXISTS idx_eq_doc_expiry ON equipment_documents(expiry_date);
+
+CREATE TABLE IF NOT EXISTS equipment_attendance (
+  id TEXT PRIMARY KEY,
+  equipment_id TEXT NOT NULL REFERENCES equipment(id),
+  project_id TEXT REFERENCES projects(id),
+  work_date TEXT NOT NULL,
+  status_id TEXT NOT NULL REFERENCES master_list_values(id),
+  comment TEXT,
+  entered_by_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_eq_att_unique ON equipment_attendance(equipment_id, work_date, COALESCE(project_id, ''));
+CREATE INDEX IF NOT EXISTS idx_eq_att_eq_date ON equipment_attendance(equipment_id, work_date);
+CREATE INDEX IF NOT EXISTS idx_eq_att_proj_date ON equipment_attendance(project_id, work_date);
+
+CREATE TABLE IF NOT EXISTS equipment_timesheets (
+  id TEXT PRIMARY KEY,
+  equipment_id TEXT NOT NULL REFERENCES equipment(id),
+  month TEXT NOT NULL,
+  used_days INTEGER NOT NULL DEFAULT 0,
+  idle_days INTEGER NOT NULL DEFAULT 0,
+  down_days INTEGER NOT NULL DEFAULT 0,
+  off_hire_days INTEGER NOT NULL DEFAULT 0,
+  billable_days INTEGER NOT NULL DEFAULT 0,
+  utilisation REAL,
+  base_amount REAL NOT NULL DEFAULT 0,
+  vat_rate REAL,
+  vat_amount REAL NOT NULL DEFAULT 0,
+  total_amount REAL NOT NULL DEFAULT 0,
+  idle_expense REAL NOT NULL DEFAULT 0,
+  generated_by_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_eq_ts_unique ON equipment_timesheets(equipment_id, month);
+CREATE INDEX IF NOT EXISTS idx_eq_ts_month ON equipment_timesheets(month);
+
+CREATE TABLE IF NOT EXISTS vendor_deductions (
+  id TEXT PRIMARY KEY,
+  vendor_id TEXT NOT NULL REFERENCES vendors(id),
+  equipment_id TEXT REFERENCES equipment(id),
+  deduction_date TEXT NOT NULL,
+  amount REAL NOT NULL CHECK (amount > 0),
+  applied_amount REAL NOT NULL DEFAULT 0 CHECK (applied_amount >= 0),
+  reason TEXT,
+  reference TEXT,
+  status TEXT NOT NULL DEFAULT 'RECORDED' CHECK (status IN ('RECORDED','PENDING','PARTIALLY_APPLIED','APPLIED','CANCELLED')),
+  cancel_reason TEXT,
+  created_by_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_vded_vendor ON vendor_deductions(vendor_id);
+CREATE INDEX IF NOT EXISTS idx_vded_eq ON vendor_deductions(equipment_id);
+CREATE INDEX IF NOT EXISTS idx_vded_date ON vendor_deductions(deduction_date);
+
+CREATE TABLE IF NOT EXISTS vendor_deduction_applications (
+  id TEXT PRIMARY KEY,
+  deduction_id TEXT NOT NULL REFERENCES vendor_deductions(id),
+  month TEXT NOT NULL,
+  amount REAL NOT NULL CHECK (amount > 0),
+  applied_by_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_vded_app_ded ON vendor_deduction_applications(deduction_id);
+CREATE INDEX IF NOT EXISTS idx_vded_app_month ON vendor_deduction_applications(month);
+
+CREATE TABLE IF NOT EXISTS vendor_advances (
+  id TEXT PRIMARY KEY,
+  vendor_id TEXT NOT NULL REFERENCES vendors(id),
+  advance_date TEXT NOT NULL,
+  amount REAL NOT NULL CHECK (amount > 0),
+  reason TEXT,
+  reference TEXT,
+  applied_in_month TEXT,
+  created_by_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_vadv_vendor ON vendor_advances(vendor_id);
+CREATE INDEX IF NOT EXISTS idx_vadv_date ON vendor_advances(advance_date);
+
+CREATE TABLE IF NOT EXISTS vendor_payments (
+  id TEXT PRIMARY KEY,
+  vendor_id TEXT NOT NULL REFERENCES vendors(id),
+  month TEXT NOT NULL,
+  payment_date TEXT NOT NULL,
+  amount REAL NOT NULL CHECK (amount > 0),
+  payment_method_id TEXT NOT NULL REFERENCES master_list_values(id),
+  reference TEXT,
+  notes TEXT,
+  created_by_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_vpay_vendor ON vendor_payments(vendor_id);
+CREATE INDEX IF NOT EXISTS idx_vpay_month ON vendor_payments(month);
 `;

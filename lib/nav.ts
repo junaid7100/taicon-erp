@@ -32,12 +32,12 @@ export const NAV: NavGroup[] = [
   {
     title: "Operations — Equipment",
     links: [
-      { label: "Register", href: "/equipment", roles: ["ADMIN", "CHIEF_ADMIN"], chunk: 4 },
-      { label: "Attendance", href: "/equipment/attendance", roles: ["ADMIN", "CHIEF_ADMIN"], chunk: 4 },
-      { label: "Monthly view", href: "/equipment/attendance/monthly", roles: ["ADMIN", "CHIEF_ADMIN"], chunk: 4 },
-      { label: "Timesheets", href: "/equipment/timesheets", roles: ["ADMIN", "FINANCE", "CHIEF_ADMIN"], chunk: 4 },
-      { label: "Monthly view", href: "/equipment/timesheets/monthly", roles: ["ADMIN", "FINANCE", "CHIEF_ADMIN"], chunk: 4 },
-      { label: "Vendors", href: "/equipment/vendors", roles: ["ADMIN", "FINANCE", "CHIEF_ADMIN"], chunk: 4 },
+      { label: "Register", href: "/equipment", roles: ["ADMIN", "CHIEF_ADMIN"], chunk: 0 },
+      { label: "Attendance", href: "/equipment/attendance", roles: ["ADMIN", "CHIEF_ADMIN"], chunk: 0 },
+      { label: "Monthly view", href: "/equipment/attendance/monthly", roles: ["ADMIN", "CHIEF_ADMIN"], chunk: 0 },
+      { label: "Timesheets", href: "/equipment/timesheets", roles: ["ADMIN", "FINANCE", "CHIEF_ADMIN"], chunk: 0 },
+      { label: "Monthly view", href: "/equipment/timesheets/monthly", roles: ["ADMIN", "FINANCE", "CHIEF_ADMIN"], chunk: 0 },
+      { label: "Vendors", href: "/equipment/vendors", roles: ["ADMIN", "FINANCE", "CHIEF_ADMIN"], chunk: 0 },
     ],
   },
   {
