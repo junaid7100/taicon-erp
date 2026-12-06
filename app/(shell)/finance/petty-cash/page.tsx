@@ -180,7 +180,7 @@ export default function PettyCashPage() {
           <table className="w-full min-w-[720px] text-left text-sm">
             <thead>
               <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
-                <th className="px-4 py-3">Recipient</th><th className="px-4 py-3">Project</th><th className="px-4 py-3">Date</th>
+                <th className="px-4 py-3">Recipient (foreman — no login)</th><th className="px-4 py-3">Project</th><th className="px-4 py-3">Date</th>
                 <th className="px-4 py-3">Allocated</th><th className="px-4 py-3">Spent</th><th className="px-4 py-3">Balance</th><th className="px-4 py-3"></th>
               </tr>
             </thead>

@@ -93,6 +93,8 @@ export default function AdvancesDeductionsPage() {
         <Card className="p-4"><p className="text-xs text-slate-500">Deductions recorded</p><p className="text-2xl font-bold text-slate-900">{deductions.length}</p></Card>
       </div>
 
+      <p className="mb-5 text-xs text-slate-500">Note: the seeded advance ADV-PC-001 (Muhammad Ahmed, SAR 500) is dated 05 Jan 2027 on purpose — a December advance would be recovered by the December payroll run and change the worked example (EMP-0001 net SAR 2,755). January advances are recovered by the January run.</p>
+
       <Card className="mb-5 p-4">
         <h2 className="mb-3 text-sm font-semibold text-slate-900">Record a {tab === "advance" ? "worker advance" : "deduction"}</h2>
         <div className="grid gap-3 md:grid-cols-3">

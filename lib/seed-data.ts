@@ -104,7 +104,20 @@ export function seedPayrollData(db: SeedDatabase, now: string): void {
 
 // Chunk 3 finance seed (spec §7.1 example, reproduced exactly).
 // One petty-cash allocation for TAICON: SAR 5,000 to foreman Ahmed Khan
-// (company level — no projects are seeded yet), 2026-12-01.
+// (company level — no projects are seeded yet), 2026-12-01. Ahmed Khan
+// is the site foreman — a named holder with no ERP login, NOT a
+// registered employee (the register has only Muhammad Ahmed and Rajesh
+// Kumar). Petty-cash recipients are free-text names by design (spec
+// §7.1: cash is handed to a foreman); the page labels the column
+// "Recipient (foreman — no login)" so the name is never read as an
+// employee. Do not "fix" this by adding a third employee — the
+// 2-employee baseline is asserted by every test suite.
+// Seed event dates are all on or before 06 Dec 2026 (the December
+// scenario month's "today" at seed time): the Tools expense, the
+// Workshop direct payment and the Office Rent G&A expense were moved
+// from 08/10/12 Dec to 06 Dec by the 6 Dec 2026 live-check fix —
+// amounts and totals are unchanged, so the spec example still holds
+// exactly (5,000 − 3,700 − 500 = 800 remaining).
 // Petty-cash expenses in Dec 2026 total SAR 3,700 (Grocery 800 + Diesel
 // 1,500 + Tools 1,400), and one worker advance of SAR 500 for EMP-0001
 // linked to the allocation — so the allocation's remaining balance is the
@@ -121,11 +134,11 @@ export const TEST_PETTY_CASH = {
   expenses: [
     { id: "c-exp-seed-1", date: "2026-12-02", category: "Grocery", amount: 800, party: "Lulu Hypermarket", invoice: "INV-1001" },
     { id: "c-exp-seed-2", date: "2026-12-05", category: "Diesel", amount: 1500, party: "Hail Petrol Station", invoice: "INV-1002" },
-    { id: "c-exp-seed-3", date: "2026-12-08", category: "Tools", amount: 1400, party: "Hail Hardware Store", invoice: "INV-1003" },
+    { id: "c-exp-seed-3", date: "2026-12-06", category: "Tools", amount: 1400, party: "Hail Hardware Store", invoice: "INV-1003" },
   ],
   advance: { id: "c-adv-pc-seed-1", linkId: "c-pc-link-1", employeeCode: "EMP-0001", date: "2027-01-05", amount: 500, reference: "ADV-PC-001" },
-  directExpense: { id: "c-exp-seed-4", date: "2026-12-10", category: "Workshop", base: 2000, vatRate: 15, party: "Hail Workshop", invoice: "INV-1004" },
-  gaExpense: { id: "c-exp-seed-5", date: "2026-12-12", gaCategory: "Office Rent", amount: 4500, party: "Office landlord", invoice: "GA-1001" },
+  directExpense: { id: "c-exp-seed-4", date: "2026-12-06", category: "Workshop", base: 2000, vatRate: 15, party: "Hail Workshop", invoice: "INV-1004" },
+  gaExpense: { id: "c-exp-seed-5", date: "2026-12-06", gaCategory: "Office Rent", amount: 4500, party: "Office landlord", invoice: "GA-1001" },
 } as const;
 
 /**
@@ -489,7 +502,7 @@ export const TEST_INVENTORY = {
   ],
   issues: [
     { id: "c-inviss-seed-1", employeeCode: "EMP-0001", item: "Safety Shoes", variant: "Size 43", date: "2026-12-05", quantity: 2, remarks: "New joiner kit" },
-    { id: "c-inviss-seed-2", employeeCode: "EMP-0002", item: "Safety Helmet", variant: "White", date: "2026-12-07", quantity: 1, remarks: "Replacement helmet" },
+    { id: "c-inviss-seed-2", employeeCode: "EMP-0002", item: "Safety Helmet", variant: "White", date: "2026-12-06", quantity: 1, remarks: "Replacement helmet" },
   ],
   returns: [
     { id: "c-invret-seed-1", employeeCode: "EMP-0001", item: "Safety Shoes", variant: "Size 43", date: "2026-12-06", quantity: 1, condition: "GOOD", remarks: "Wrong size exchanged" },
@@ -643,13 +656,16 @@ export function seedLedgerData(db: SeedDatabase, now: string): void {
 //   Base Erection 12 t, Upper Erection 18 t, Tightening 2 t.
 // One structure, Tower 124 (Tower, TAICON, company level — no projects
 // are seeded yet, location Hail, total weight 32 t = 12 + 18 + 2):
-//   - Base Erection: planned 12 t, progress COMPLETE 2026-12-08.
-//   - Upper Erection: planned 18 t, progress PARTIALLY_COMPLETE 2026-12-10.
+//   - Base Erection: planned 12 t, progress COMPLETE 2026-12-05.
+//   - Upper Erection: planned 18 t, progress PARTIALLY_COMPLETE 2026-12-06.
 //   - Tightening: planned 2 t, no progress entry yet → Not Started.
 //   - Overall status is therefore Partially Complete (derived).
-//   - Claim: SAR 25,000 received 2026-12-09 for the completed base
+//   - Claim: SAR 25,000 received 2026-12-06 for the completed base
 //     portion, recorded against Tower 124 → Base Erection. The tower is
 //     NOT marked fully complete — payment creates revenue, not progress.
+// (Dates moved from 08/10/09 Dec to 05/06/06 Dec by the 6 Dec 2026
+// live-check fix so no seed event is dated after "today", 06 Dec 2026;
+// amounts and the spec §13 example are unchanged.)
 export const TEST_STRUCTURES = {
   componentWeights: [
     { label: "Base Erection", weight: 12 },
@@ -666,11 +682,11 @@ export const TEST_STRUCTURES = {
     ],
   },
   progress: [
-    { id: "c-structprog-seed-1", component: "Base Erection", date: "2026-12-08", status: "COMPLETE", note: "Base erection finished" },
-    { id: "c-structprog-seed-2", component: "Upper Erection", date: "2026-12-10", status: "PARTIALLY_COMPLETE", note: "Upper erection in progress" },
+    { id: "c-structprog-seed-1", component: "Base Erection", date: "2026-12-05", status: "COMPLETE", note: "Base erection finished" },
+    { id: "c-structprog-seed-2", component: "Upper Erection", date: "2026-12-06", status: "PARTIALLY_COMPLETE", note: "Upper erection in progress" },
   ],
   claim: {
-    id: "c-claim-seed-1", component: "Base Erection", date: "2026-12-09", amount: 25000,
+    id: "c-claim-seed-1", component: "Base Erection", date: "2026-12-06", amount: 25000,
     description: "Payment received for the completed base erection portion",
     reference: "CLM-2026-12-001",
   },

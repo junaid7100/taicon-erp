@@ -54,7 +54,7 @@ export default function LoginPage() {
           </button>
         </form>
         <p className="mt-5 text-xs leading-relaxed text-slate-400">
-          Local rebuild — Chunk 0 (Foundation). Seeded accounts: chief.admin, hr.manager, finance.manager, site.admin.
+          Rebuild complete (Chunks 0–9). Seeded accounts: chief.admin, hr.manager, finance.manager, site.admin.
         </p>
       </div>
     </main>

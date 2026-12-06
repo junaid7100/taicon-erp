@@ -12,7 +12,7 @@ export default function Shell({ user, children }: { user: SessionUser; children:
         <TopBar />
         <main className="flex-1 p-5">{children}</main>
         <footer className="border-t border-slate-200 bg-white px-5 py-3 text-xs text-slate-400">
-          Signed in as {user.fullName}, {user.role === "CHIEF_ADMIN" ? "Chief Admin" : user.role} · TAICON ERP (local rebuild, Chunk 0) · All amounts in SAR
+          Signed in as {user.fullName}, {user.role === "CHIEF_ADMIN" ? "Chief Admin" : user.role} · TAICON ERP — rebuild complete (Chunks 0–9) · All amounts in SAR
         </footer>
       </div>
     </div>
