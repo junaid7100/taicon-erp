@@ -63,6 +63,13 @@ enum ApprovalStatus {
   REJECTED
 }
 
+enum EmployeeStatus {
+  WORKING
+  VACATION
+  REJOINING
+  EXIT
+}
+
 model User {
   id             String         @id @default(cuid())
   fullName       String         @map("full_name")
@@ -94,7 +101,8 @@ model Company {
   createdAt        DateTime      @default(now()) @map("created_at")
   updatedAt        DateTime      @updatedAt @map("updated_at")
 
-  projects Project[]
+  projects  Project[]
+  employees Employee[]
 
   @@map("companies")
 }
@@ -113,6 +121,8 @@ model Project {
   status         CompanyStatus @default(ACTIVE)
   createdAt      DateTime      @default(now()) @map("created_at")
   updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  employees Employee[]
 
   @@index([companyId])
   @@map("projects")
@@ -134,12 +144,102 @@ model MasterListValue {
   createdAt   DateTime       @default(now()) @map("created_at")
   updatedAt   DateTime       @updatedAt @map("updated_at")
 
-  occupationRequirements OccupationRequirement[] @relation("ReqOccupation")
-  documentRequirements   OccupationRequirement[] @relation("ReqDocument")
+  occupationRequirements  OccupationRequirement[] @relation("ReqOccupation")
+  documentRequirements    OccupationRequirement[] @relation("ReqDocument")
+  employeesAsOccupation   Employee[]              @relation("EmployeeOccupation")
+  employeeDocumentsAsType EmployeeDocument[]      @relation("DocumentTypeDocs")
 
   @@unique([type, label])
   @@index([type, isActive])
   @@map("master_list_values")
+}
+
+// Spec §5.1 — employee master record. Base salary is deliberately NOT here:
+// it is set by Finance (Chunk 2, SalaryProfile). Employee ID is a generated
+// code (EMP-0001, …) — the spec requires an Employee ID, the live form did
+// not have one. The record is never duplicated on transfer; a project or
+// company change writes an EmployeeHistory TRANSFER entry instead.
+model Employee {
+  id              String          @id @default(cuid())
+  employeeCode    String          @unique @map("employee_code")
+  fullName        String          @map("full_name")
+  arabicName      String?         @map("arabic_name")
+  fatherName      String?         @map("father_name")
+  dateOfBirth     DateTime?       @map("date_of_birth")
+  nationality     String?
+  companyId       String          @map("company_id")
+  company         Company         @relation(fields: [companyId], references: [id])
+  projectId       String?         @map("project_id")
+  project         Project?        @relation(fields: [projectId], references: [id])
+  occupationId    String          @map("occupation_id")
+  occupation      MasterListValue @relation("EmployeeOccupation", fields: [occupationId], references: [id])
+  status          EmployeeStatus  @default(WORKING)
+  joiningDate     DateTime?       @map("joining_date")
+  iqamaNumber     String?         @map("iqama_number")
+  passportNumber  String?         @map("passport_number")
+  borderNumber    String?         @map("border_number")
+  visaNumber      String?         @map("visa_number")
+  insuranceNumber String?         @map("insurance_number")
+  bankName        String?         @map("bank_name")
+  accountNumber   String?         @map("account_number")
+  iban            String?
+  saudiContact    String?         @map("saudi_contact")
+  homeContact     String?         @map("home_contact")
+  email           String?
+  photoFileId     String?         @map("photo_file_id")
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+
+  documents EmployeeDocument[]
+  history   EmployeeHistory[]
+
+  @@index([companyId])
+  @@index([occupationId])
+  @@index([status])
+  @@map("employees")
+}
+
+// Spec §5.2–§5.3 — employee documents. A replacement deactivates the old
+// row (isActive = false) instead of deleting it, so the expiry alert stays
+// visible until the document is replaced and the old document stays in
+// history. A document with no expiry date (e.g. Education Certificate)
+// has expiryDate null and state Normal.
+model EmployeeDocument {
+  id             String          @id @default(cuid())
+  employeeId     String          @map("employee_id")
+  employee       Employee        @relation(fields: [employeeId], references: [id])
+  documentTypeId String          @map("document_type_id")
+  documentType   MasterListValue @relation("DocumentTypeDocs", fields: [documentTypeId], references: [id])
+  documentNumber String?         @map("document_number")
+  issueDate      DateTime?       @map("issue_date")
+  expiryDate     DateTime?       @map("expiry_date")
+  fileId         String?         @map("file_id")
+  isActive       Boolean         @default(true) @map("is_active")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+
+  @@index([employeeId])
+  @@index([documentTypeId])
+  @@index([expiryDate])
+  @@map("employee_documents")
+}
+
+// Spec §5.1 history: transfers, status changes, document replacements and
+// important edits. The audit trail also records these; this table is the
+// per-employee readable history shown on the employee detail page.
+model EmployeeHistory {
+  id         String   @id @default(cuid())
+  employeeId String   @map("employee_id")
+  employee   Employee @relation(fields: [employeeId], references: [id])
+  eventType  String   @map("event_type")
+  summary    String
+  oldValue   String?  @map("old_value")
+  newValue   String?  @map("new_value")
+  actorId    String?  @map("actor_id")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([employeeId])
+  @@map("employee_history")
 }
 
 // Spec §5.2 (configurable placeholder): which documents an occupation

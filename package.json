@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "postinstall": "prisma generate",
     "start": "next start",
     "db:seed": "tsx scripts/seed.ts",
     "db:reset": "rm -f data/taicon.db && npm run db:seed"

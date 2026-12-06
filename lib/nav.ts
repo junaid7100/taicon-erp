@@ -22,11 +22,11 @@ export const NAV: NavGroup[] = [
   {
     title: "Operations — HR",
     links: [
-      { label: "Employees", href: "/hr/employees", roles: ["HR", "CHIEF_ADMIN"], chunk: 1 },
+      { label: "Employees", href: "/hr/employees", roles: ["HR", "CHIEF_ADMIN"], chunk: 0 },
       { label: "Attendance", href: "/hr/attendance", roles: ["HR", "CHIEF_ADMIN"], chunk: 2 },
       { label: "Monthly view", href: "/hr/attendance/monthly", roles: ["HR", "CHIEF_ADMIN"], chunk: 2 },
-      { label: "Documents", href: "/hr/documents", roles: ["HR", "CHIEF_ADMIN"], chunk: 1 },
-      { label: "Expiry timeline", href: "/hr/documents/monthly", roles: ["HR", "CHIEF_ADMIN"], chunk: 1 },
+      { label: "Documents", href: "/hr/documents", roles: ["HR", "CHIEF_ADMIN"], chunk: 0 },
+      { label: "Expiry timeline", href: "/hr/documents/monthly", roles: ["HR", "CHIEF_ADMIN"], chunk: 0 },
     ],
   },
   {

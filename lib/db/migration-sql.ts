@@ -139,4 +139,65 @@ CREATE TABLE IF NOT EXISTS config_values (
   value TEXT NOT NULL,
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- Chunk 1 DDL — HR (spec §5.1–§5.3). Mirrors prisma/schema.prisma exactly.
+CREATE TABLE IF NOT EXISTS employees (
+  id TEXT PRIMARY KEY,
+  employee_code TEXT NOT NULL UNIQUE,
+  full_name TEXT NOT NULL,
+  arabic_name TEXT,
+  father_name TEXT,
+  date_of_birth TEXT,
+  nationality TEXT,
+  company_id TEXT NOT NULL REFERENCES companies(id),
+  project_id TEXT REFERENCES projects(id),
+  occupation_id TEXT NOT NULL REFERENCES master_list_values(id),
+  status TEXT NOT NULL DEFAULT 'WORKING' CHECK (status IN ('WORKING','VACATION','REJOINING','EXIT')),
+  joining_date TEXT,
+  iqama_number TEXT,
+  passport_number TEXT,
+  border_number TEXT,
+  visa_number TEXT,
+  insurance_number TEXT,
+  bank_name TEXT,
+  account_number TEXT,
+  iban TEXT,
+  saudi_contact TEXT,
+  home_contact TEXT,
+  email TEXT,
+  photo_file_id TEXT REFERENCES file_assets(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_emp_company ON employees(company_id);
+CREATE INDEX IF NOT EXISTS idx_emp_occupation ON employees(occupation_id);
+CREATE INDEX IF NOT EXISTS idx_emp_status ON employees(status);
+
+CREATE TABLE IF NOT EXISTS employee_documents (
+  id TEXT PRIMARY KEY,
+  employee_id TEXT NOT NULL REFERENCES employees(id),
+  document_type_id TEXT NOT NULL REFERENCES master_list_values(id),
+  document_number TEXT,
+  issue_date TEXT,
+  expiry_date TEXT,
+  file_id TEXT REFERENCES file_assets(id),
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_empdoc_employee ON employee_documents(employee_id);
+CREATE INDEX IF NOT EXISTS idx_empdoc_type ON employee_documents(document_type_id);
+CREATE INDEX IF NOT EXISTS idx_empdoc_expiry ON employee_documents(expiry_date);
+
+CREATE TABLE IF NOT EXISTS employee_history (
+  id TEXT PRIMARY KEY,
+  employee_id TEXT NOT NULL REFERENCES employees(id),
+  event_type TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  old_value TEXT,
+  new_value TEXT,
+  actor_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_emphist_employee ON employee_history(employee_id);
 `;
