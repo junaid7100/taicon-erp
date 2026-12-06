@@ -32,8 +32,8 @@ const DEDUCTION_SELECT = `
   LEFT JOIN master_list_values t ON t.id = d.deduction_type_id
 `;
 
-function validDeductionType(id: string): boolean {
-  const row = getDb()
+async function validDeductionType(id: string): Promise<boolean> {
+  const row = await getDb()
     .prepare("SELECT id FROM master_list_values WHERE id = ? AND type = 'DEDUCTION_TYPE' AND is_active = 1")
     .get(id) as { id: string } | undefined;
   return !!row;
@@ -48,9 +48,9 @@ export async function GET(req: Request) {
   const where = employeeId ? "WHERE a.employee_id = ?" : "";
   const whereD = employeeId ? "WHERE d.employee_id = ?" : "";
   const params: string[] = employeeId ? [employeeId] : [];
-  const advances = kind === "deduction" ? [] : (getDb().prepare(`SELECT ${ADVANCE_SELECT} ${where} ORDER BY a.advance_date DESC`).all(...params) as unknown as Record<string, unknown>[]);
-  const deductions = kind === "advance" ? [] : (getDb().prepare(`SELECT ${DEDUCTION_SELECT} ${whereD} ORDER BY d.deduction_date DESC`).all(...params) as unknown as Record<string, unknown>[]);
-  const deductionTypes = getDb()
+  const advances = kind === "deduction" ? [] : (await getDb().prepare(`SELECT ${ADVANCE_SELECT} ${where} ORDER BY a.advance_date DESC`).all(...params) as unknown as Record<string, unknown>[]);
+  const deductions = kind === "advance" ? [] : (await getDb().prepare(`SELECT ${DEDUCTION_SELECT} ${whereD} ORDER BY d.deduction_date DESC`).all(...params) as unknown as Record<string, unknown>[]);
+  const deductionTypes = await getDb()
     .prepare("SELECT id, label FROM master_list_values WHERE type = 'DEDUCTION_TYPE' AND is_active = 1 ORDER BY sort_order, label")
     .all() as { id: string; label: string }[];
   return json({ advances, deductions, deductionTypes });
@@ -62,7 +62,7 @@ export async function POST(req: Request) {
   const body = await req.json().catch(() => ({}));
   const kind = String(body.kind || "");
   if (!["advance", "deduction"].includes(kind)) return error("kind must be advance or deduction", 400);
-  const employee = body.employeeId ? getEmployee(body.employeeId) : undefined;
+  const employee = body.employeeId ? await getEmployee(body.employeeId) : undefined;
   if (!employee) return error("Employee is required", 400);
   const date = String(body.date || "");
   if (!isValidDate(date)) return error("date must be YYYY-MM-DD", 400);
@@ -77,38 +77,38 @@ export async function POST(req: Request) {
     // out of the allocation, so it must fit the remaining balance.
     const pettyCashAllocationId = body.pettyCashAllocationId ? String(body.pettyCashAllocationId) : null;
     if (pettyCashAllocationId) {
-      const alloc = getDb().prepare("SELECT id FROM petty_cash_allocations WHERE id = ?").get(pettyCashAllocationId) as { id: string } | undefined;
+      const alloc = await getDb().prepare("SELECT id FROM petty_cash_allocations WHERE id = ?").get(pettyCashAllocationId) as { id: string } | undefined;
       if (!alloc) return error("Petty-cash allocation not found", 400);
-      const balance = allocationBalance(pettyCashAllocationId);
+      const balance = await allocationBalance(pettyCashAllocationId);
       if (round2(amount) > balance.remaining) {
         return error(`This advance (SAR ${round2(amount).toLocaleString("en-US")}) exceeds the remaining petty-cash balance of SAR ${balance.remaining.toLocaleString("en-US")}`, 400);
       }
     }
-    getDb()
+    await getDb()
       .prepare(
         `INSERT INTO employee_advances (id, employee_id, advance_date, amount, reason, reference, recovered_amount, status, recovered_in_run_id, created_by_id, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, 0, 'OPEN', NULL, ?, ?, ?)`
       )
       .run(id, employee.id, date, amount, reason, reference, auth.user.id, now, now);
     if (pettyCashAllocationId) {
-      getDb()
+      await getDb()
         .prepare("INSERT INTO petty_cash_advance_links (id, allocation_id, advance_id, created_at) VALUES (?, ?, ?, ?)")
         .run(cuid(), pettyCashAllocationId, id, now);
     }
-    writeAudit({ actor: auth.user, action: "CREATE", recordType: "EmployeeAdvance", recordId: id, summary: `Recorded advance of SAR ${amount} for ${employee.employee_code}${pettyCashAllocationId ? " (paid from petty cash)" : ""}${reason ? ` (${reason})` : ""}`, newValue: { amount, date, reason, reference, pettyCashAllocationId } });
-    const row = getDb().prepare(`SELECT ${ADVANCE_SELECT} WHERE a.id = ?`).get(id);
+    await writeAudit({ actor: auth.user, action: "CREATE", recordType: "EmployeeAdvance", recordId: id, summary: `Recorded advance of SAR ${amount} for ${employee.employee_code}${pettyCashAllocationId ? " (paid from petty cash)" : ""}${reason ? ` (${reason})` : ""}`, newValue: { amount, date, reason, reference, pettyCashAllocationId } });
+    const row = await getDb().prepare(`SELECT ${ADVANCE_SELECT} WHERE a.id = ?`).get(id);
     return json({ advance: row }, 201);
   }
-  if (body.deductionTypeId && !validDeductionType(body.deductionTypeId)) {
+  if (body.deductionTypeId && !await validDeductionType(body.deductionTypeId)) {
     return error("Deduction type must be an active deduction type", 400);
   }
-  getDb()
+  await getDb()
     .prepare(
       `INSERT INTO employee_deductions (id, employee_id, deduction_type_id, deduction_date, amount, reason, reference, applied_in_run_id, created_by_id, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`
     )
     .run(id, employee.id, body.deductionTypeId || null, date, amount, reason, reference, auth.user.id, now, now);
-  writeAudit({ actor: auth.user, action: "CREATE", recordType: "EmployeeDeduction", recordId: id, summary: `Recorded deduction of SAR ${amount} for ${employee.employee_code}${reason ? ` (${reason})` : ""}`, newValue: { amount, date, reason, reference } });
-  const row = getDb().prepare(`SELECT ${DEDUCTION_SELECT} WHERE d.id = ?`).get(id);
+  await writeAudit({ actor: auth.user, action: "CREATE", recordType: "EmployeeDeduction", recordId: id, summary: `Recorded deduction of SAR ${amount} for ${employee.employee_code}${reason ? ` (${reason})` : ""}`, newValue: { amount, date, reason, reference } });
+  const row = await getDb().prepare(`SELECT ${DEDUCTION_SELECT} WHERE d.id = ?`).get(id);
   return json({ deduction: row }, 201);
 }

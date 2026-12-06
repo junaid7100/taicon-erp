@@ -19,5 +19,5 @@ export async function GET(req: Request) {
   const filters: LedgerFilters = {};
   if (from) filters.from = from;
   if (to) filters.to = to;
-  return json(consolidatedPnl(filters));
+  return json(await consolidatedPnl(filters));
 }

@@ -15,14 +15,14 @@ export async function GET(req: Request) {
   const auth = await requireRoles(["FINANCE", "ADMIN", "CHIEF_ADMIN"]);
   if ("response" in auth) return auth.response;
   const q = new URL(req.url).searchParams;
-  const structures = listStructures({
+  const structures = await Promise.all((await listStructures({
     companyId: q.get("companyId") || undefined,
     projectId: q.get("projectId") || undefined,
     typeId: q.get("typeId") || undefined,
     includeInactive: q.get("includeInactive") === "1",
-  }).map(structureWithProgress);
-  const companies = getDb().prepare("SELECT id, name FROM companies ORDER BY name").all() as { id: string; name: string }[];
-  const projects = getDb().prepare("SELECT id, company_id, name FROM projects ORDER BY name").all() as { id: string; company_id: string; name: string }[];
+  })).map(structureWithProgress));
+  const companies = await getDb().prepare("SELECT id, name FROM companies ORDER BY name").all() as { id: string; name: string }[];
+  const projects = await getDb().prepare("SELECT id, company_id, name FROM projects ORDER BY name").all() as { id: string; company_id: string; name: string }[];
   return json({
     structures,
     totals: {
@@ -35,8 +35,8 @@ export async function GET(req: Request) {
     },
     companies,
     projects,
-    structureTypes: listStructureTypes(),
-    workComponents: listWorkComponents(),
+    structureTypes: await listStructureTypes(),
+    workComponents: await listWorkComponents(),
   });
 }
 
@@ -53,15 +53,15 @@ export async function POST(req: Request) {
     totalWeight: Number(body.totalWeight),
     components: Array.isArray(body.components) ? body.components : [],
   };
-  const err = validateStructureInput(input);
+  const err = await validateStructureInput(input);
   if (err) return error(err, 400);
-  const resolved = resolveComponents(input.components);
+  const resolved = await resolveComponents(input.components);
   if (resolved.error) return error(resolved.error, 400);
-  const structure = insertStructure(input, resolved.resolved, auth.user.id);
-  writeAudit({
+  const structure = await insertStructure(input, resolved.resolved, auth.user.id);
+  await writeAudit({
     actor: auth.user, action: "CREATE", recordType: "Structure", recordId: structure.id,
     summary: `Added structure ${structure.reference} (${structure.total_weight} t)`,
     newValue: { reference: input.reference, typeId: input.typeId, totalWeight: input.totalWeight, components: resolved.resolved },
   });
-  return json({ structure: structureWithProgress(structure) }, 201);
+  return json({ structure: await structureWithProgress(structure) }, 201);
 }

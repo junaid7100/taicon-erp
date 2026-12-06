@@ -158,17 +158,17 @@ function idleMonths(filters: LedgerFilters): string[] {
   return monthsBetween("2026-01", nowMonth);
 }
 
-function userNameMap(): Map<string, string> {
-  const rows = getDb().prepare("SELECT id, full_name FROM users").all() as { id: string; full_name: string }[];
+async function userNameMap(): Promise<Map<string, string>> {
+  const rows = await getDb().prepare("SELECT id, full_name FROM users").all() as { id: string; full_name: string }[];
   return new Map(rows.map((r) => [r.id, r.full_name]));
 }
 
 /** The money-in / money-out view (spec §8). Every event exactly once,
  *  newest first. Filters are applied after the events are built, so the
  *  same list feeds the ledger page, the monthly view, budgets and P&L. */
-export function listMoneyEvents(filters: LedgerFilters = {}): MoneyEvent[] {
+export async function listMoneyEvents(filters: LedgerFilters = {}): Promise<MoneyEvent[]> {
   const db = getDb();
-  const names = userNameMap();
+  const names = await userNameMap();
   const { start, end } = filters.month
     ? monthRange(filters.month)
     : { start: filters.from ?? "", end: filters.to ?? "" };
@@ -188,11 +188,11 @@ export function listMoneyEvents(filters: LedgerFilters = {}): MoneyEvent[] {
   // and the inventory purchase expenses (linked receipts). One row =
   // one money-out event at total_amount (base + VAT as stored).
   const inventoryExpenseIds = new Set(
-    (db.prepare("SELECT expense_id FROM inventory_receipts WHERE expense_id IS NOT NULL").all() as { expense_id: string }[]).map(
+    ((await db.prepare("SELECT expense_id FROM inventory_receipts WHERE expense_id IS NOT NULL").all()) as { expense_id: string }[]).map(
       (r) => r.expense_id
     )
   );
-  for (const e of listExpenses({ companyId: filters.companyId })) {
+  for (const e of await listExpenses({ companyId: filters.companyId })) {
     if (!inRange(e.expense_date)) continue;
     if (!matchProject(e.project_id)) continue;
     events.push({
@@ -230,7 +230,7 @@ export function listMoneyEvents(filters: LedgerFilters = {}): MoneyEvent[] {
   // employee per run, dated at the run month-end. The net already
   // reflects absence, duties, advance recovery and deductions — no
   // per-duty or per-advance event is added here.
-  const payrollRows = db
+  const payrollRows = await db
     .prepare(
       `SELECT l.*, r.company_id AS company_id, r.month AS run_month, r.year AS run_year,
          r.created_by_id AS run_created_by_id, e.full_name AS employee_name,
@@ -285,7 +285,7 @@ export function listMoneyEvents(filters: LedgerFilters = {}): MoneyEvent[] {
   // rent is NOT also counted — the payment is the money-out event for
   // the rent, and the vendor account is the reconciliation view of the
   // same rent (Chunk 4 contract).
-  const paymentRows = db
+  const paymentRows = await db
     .prepare(
       `SELECT p.*, v.name AS vendor_name, v.company_id AS company_id, c.name AS company_name,
          m.label AS payment_method_label, u.full_name AS entered_by_name
@@ -337,12 +337,12 @@ export function listMoneyEvents(filters: LedgerFilters = {}): MoneyEvent[] {
   // generated snapshot when one exists for the month, else the live
   // computation — never both. Only months with idle expense > 0 produce
   // an event. Never read from expenses (it is not there, by design).
-  for (const eq of listEquipment({ ownership: "COMPANY_OWNED" })) {
+  for (const eq of await listEquipment({ ownership: "COMPANY_OWNED" })) {
     if (filters.equipmentId && eq.id !== filters.equipmentId) continue;
     if (!matchCompany(eq.company_id)) continue;
     if (!matchProject(eq.project_id)) continue;
     for (const month of idleMonths(filters)) {
-      const t = getTimesheetSnapshotFor(eq.id, month) ?? computeTimesheet(eq.id, month);
+      const t = await getTimesheetSnapshotFor(eq.id, month) ?? await computeTimesheet(eq.id, month);
       if (!t.idleExpense || t.idleExpense <= 0) continue;
       const date = monthRange(month).end;
       if (!inRange(date)) continue;
@@ -382,7 +382,7 @@ export function listMoneyEvents(filters: LedgerFilters = {}): MoneyEvent[] {
   // employee, dated at advance_date. The payroll net already reflects
   // the recovery, so the advance is counted once here and never again
   // as a recovery event (Chunk 3 contract decision).
-  const advanceRows = db
+  const advanceRows = await db
     .prepare(
       `SELECT a.*, e.full_name AS employee_name, e.company_id AS company_id,
          e.project_id AS employee_project_id, p.name AS project_name, c.name AS company_name,
@@ -438,7 +438,7 @@ export function listMoneyEvents(filters: LedgerFilters = {}): MoneyEvent[] {
   // --- 6. Structure claims (Chunk 6, spec §13): payment received =
   // PROJECT REVENUE, counted once, dated at claim_date. Never derived
   // from progress, and never changes progress (core rule).
-  const claimRows = db
+  const claimRows = await db
     .prepare(
       `SELECT cl.*, s.company_id AS company_id, s.project_id AS project_id,
          s.reference AS structure_reference, p.name AS project_name, c.name AS company_name,
@@ -493,7 +493,7 @@ export function listMoneyEvents(filters: LedgerFilters = {}): MoneyEvent[] {
 
   // --- 7. External rental income (this chunk, spec §11): money in for
   // renting a company asset out externally, dated at the period start.
-  const extRows = db
+  const extRows = await db
     .prepare(
       `SELECT r.*, e.equipment_code AS equipment_code, e.company_id AS company_id,
          e.project_id AS project_id, p.name AS project_name, c.name AS company_name,
@@ -547,7 +547,7 @@ export function listMoneyEvents(filters: LedgerFilters = {}): MoneyEvent[] {
   // --- 8. Manual ledger entries (this chunk): Finance-recorded
   // money-in / money-out that comes from no other module. Clearly
   // marked as manual (source ManualEntry).
-  const manualRows = db
+  const manualRows = await db
     .prepare(
       `SELECT m.*, p.name AS project_name, c.name AS company_name,
          pm.label AS payment_method_label, u.full_name AS entered_by_name
@@ -652,14 +652,14 @@ export function ledgerSummary(events: MoneyEvent[]): LedgerSummary {
 
 /** Monthly ledger view (live monthly pattern): the month's events, the
  *  summary, and the per-day money-in / money-out breakdown. */
-export function monthlyLedger(month: string, filters: Omit<LedgerFilters, "month" | "from" | "to"> = {}): {
+export async function monthlyLedger(month: string, filters: Omit<LedgerFilters, "month" | "from" | "to"> = {}): Promise<{
   month: string;
   label: string;
   events: MoneyEvent[];
   summary: LedgerSummary;
   byDay: { date: string; moneyIn: number; moneyOut: number; net: number; count: number }[];
-} {
-  const events = listMoneyEvents({ ...filters, month });
+}> {
+  const events = await listMoneyEvents({ ...filters, month });
   const byDayMap = new Map<string, { moneyIn: number; moneyOut: number; count: number }>();
   for (const e of events) {
     const d = byDayMap.get(e.date) ?? { moneyIn: 0, moneyOut: 0, count: 0 };
@@ -703,11 +703,11 @@ export const BUDGET_SELECT = `
   LEFT JOIN master_list_values mv ON mv.id = b.category_id
 `;
 
-export function getBudget(id: string): BudgetRow | undefined {
-  return getDb().prepare(`SELECT ${BUDGET_SELECT} WHERE b.id = ?`).get(id) as unknown as BudgetRow | undefined;
+export async function getBudget(id: string): Promise<BudgetRow | undefined> {
+  return await getDb().prepare(`SELECT ${BUDGET_SELECT} WHERE b.id = ?`).get(id) as unknown as BudgetRow | undefined;
 }
 
-export function listBudgets(filters: { companyId?: string; projectId?: string; month?: string; categoryId?: string } = {}): BudgetRow[] {
+export async function listBudgets(filters: { companyId?: string; projectId?: string; month?: string; categoryId?: string } = {}): Promise<BudgetRow[]> {
   const db = getDb();
   const where: string[] = [];
   const params: (string | number)[] = [];
@@ -716,7 +716,7 @@ export function listBudgets(filters: { companyId?: string; projectId?: string; m
   if (filters.month) { where.push("b.month = ?"); params.push(filters.month); }
   if (filters.categoryId) { where.push("b.category_id = ?"); params.push(filters.categoryId); }
   const sql = `SELECT ${BUDGET_SELECT} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY b.month DESC, b.company_id, mv.label`;
-  return db.prepare(sql).all(...params) as unknown as BudgetRow[];
+  return await db.prepare(sql).all(...params) as unknown as BudgetRow[];
 }
 
 export interface BudgetComparisonRow extends BudgetRow {
@@ -730,18 +730,18 @@ export interface BudgetComparisonRow extends BudgetRow {
  *  (money-out events whose category id matches the budget's category).
  *  A company-level budget covers the whole company; a project budget
  *  covers only that project. */
-export function budgetVsActual(
+export async function budgetVsActual(
   month: string,
   filters: { companyId?: string; projectId?: string } = {}
-): {
+): Promise<{
   month: string;
   label: string;
   rows: BudgetComparisonRow[];
   totals: { budget: number; actual: number; variance: number };
-} {
+}> {
   const { start, end } = monthRange(month);
-  const budgets = listBudgets({ companyId: filters.companyId, projectId: filters.projectId, month });
-  const events = listMoneyEvents({ companyId: filters.companyId, from: start, to: end, direction: "OUT" });
+  const budgets = await listBudgets({ companyId: filters.companyId, projectId: filters.projectId, month });
+  const events = await listMoneyEvents({ companyId: filters.companyId, from: start, to: end, direction: "OUT" });
   const rows: BudgetComparisonRow[] = budgets.map((b) => {
     const actual = round2(
       events
@@ -828,16 +828,16 @@ function emptyRevenue(): PnlRevenueBreakdown {
  *  that is not a ledger event, deductions applied and advances
  *  outstanding. Memos are information only — they never enter the
  *  totals. */
-export function pnlMemos(filters: { from?: string; to?: string; month?: string; companyId?: string }): PnlMemos {
+export async function pnlMemos(filters: { from?: string; to?: string; month?: string; companyId?: string }): Promise<PnlMemos> {
   const db = getDb();
   const { start, end } = filters.month
     ? monthRange(filters.month)
     : { start: filters.from ?? "2026-01-01", end: filters.to ?? new Date().toISOString().slice(0, 10) };
   const months = monthsBetween(start, end);
   let rentAccrued = 0, ownedBaseTotal = 0, ownedIdleCounted = 0;
-  for (const eq of listEquipment({ companyId: filters.companyId })) {
+  for (const eq of await listEquipment({ companyId: filters.companyId })) {
     for (const month of months) {
-      const t = getTimesheetSnapshotFor(eq.id, month) ?? computeTimesheet(eq.id, month);
+      const t = await getTimesheetSnapshotFor(eq.id, month) ?? await computeTimesheet(eq.id, month);
       if (eq.ownership === "RENTAL") rentAccrued = round2(rentAccrued + t.baseAmount);
       else {
         ownedBaseTotal = round2(ownedBaseTotal + t.baseAmount);
@@ -845,12 +845,12 @@ export function pnlMemos(filters: { from?: string; to?: string; month?: string; 
       }
     }
   }
-  const events = listMoneyEvents({ companyId: filters.companyId, from: start, to: end });
+  const events = await listMoneyEvents({ companyId: filters.companyId, from: start, to: end });
   const rentPaid = round2(events.filter((e) => e.source === "VendorPayment").reduce((s, e) => s + e.amount, 0));
-  const ded = db
+  const ded = await db
     .prepare("SELECT COALESCE(SUM(amount), 0) AS total FROM vendor_deduction_applications WHERE month >= ? AND month <= ?")
     .get(start.slice(0, 7), end.slice(0, 7)) as { total: number };
-  const adv = db
+  const adv = await db
     .prepare("SELECT COALESCE(SUM(amount), 0) AS total FROM vendor_advances WHERE advance_date <= ? AND applied_in_month IS NULL")
     .get(end) as { total: number };
   return {
@@ -868,15 +868,15 @@ export function pnlMemos(filters: { from?: string; to?: string; month?: string; 
  *  Project Costs. One row per project, plus a "Company level" row for
  *  events with no project. G&A is reported separately (gandaTotal) and
  *  never enters a project row. */
-export function projectPnl(filters: LedgerFilters = {}): {
+export async function projectPnl(filters: LedgerFilters = {}): Promise<{
   from: string | null;
   to: string | null;
   projects: ProjectPnlRow[];
   totals: { revenue: number; costs: number; result: number };
   gandaTotal: number;
   memos: PnlMemos;
-} {
-  const events = listMoneyEvents(filters);
+}> {
+  const events = await listMoneyEvents(filters);
   const byProject = new Map<string, ProjectPnlRow>();
   const keyFor = (e: MoneyEvent) => `${e.companyId}|${e.projectId ?? ""}`;
   const rowFor = (e: MoneyEvent): ProjectPnlRow => {
@@ -933,7 +933,7 @@ export function projectPnl(filters: LedgerFilters = {}): {
     projects,
     totals,
     gandaTotal,
-    memos: pnlMemos(filters),
+    memos: await pnlMemos(filters),
   };
 }
 
@@ -950,26 +950,26 @@ export interface CompanyPnlRow {
 
 /** Company P&L (spec §14.2): Sum of that company's Project P&L −
  *  Company G&A. One row per company in the database. */
-export function companyPnl(filters: LedgerFilters = {}): {
+export async function companyPnl(filters: LedgerFilters = {}): Promise<{
   from: string | null;
   to: string | null;
   companies: CompanyPnlRow[];
   totals: { revenue: number; costs: number; projectResult: number; ganda: number; result: number };
-} {
+}> {
   const db = getDb();
-  const { projects, totals, gandaTotal, from, to } = projectPnl(filters);
-  const companies = (db.prepare("SELECT id, name FROM companies ORDER BY name").all() as { id: string; name: string }[])
+  const { projects, totals, gandaTotal, from, to } = await projectPnl(filters);
+  const companies = await Promise.all(((await db.prepare("SELECT id, name FROM companies ORDER BY name").all()) as { id: string; name: string }[])
     .filter((c) => !filters.companyId || c.id === filters.companyId)
-    .map((c) => {
+    .map(async (c) => {
       const rows = projects.filter((p) => p.companyId === c.id);
       const revenue = round2(rows.reduce((s, r) => s + r.revenue.total, 0));
       const costs = round2(rows.reduce((s, r) => s + r.costs.total, 0));
       const projectResult = round2(rows.reduce((s, r) => s + r.result, 0));
       const ganda = round2(
-        listMoneyEvents({ ...filters, companyId: c.id }).filter((e) => e.isGAndA).reduce((s, e) => s + e.amount, 0)
+        (await listMoneyEvents({ ...filters, companyId: c.id })).filter((e) => e.isGAndA).reduce((s, e) => s + e.amount, 0)
       );
       return { companyId: c.id, companyName: c.name, projects: rows, revenue, costs, projectResult, ganda, result: round2(projectResult - ganda) };
-    });
+    }));
   return {
     from,
     to,
@@ -1002,13 +1002,13 @@ export interface ConsolidatedRow {
 /** Consolidated P&L (spec §14.3): a management roll-up of the companies,
  *  never a merger of the legal entities. Each company's result is its
  *  own; the total is the sum of the company results. */
-export function consolidatedPnl(filters: LedgerFilters = {}): {
+export async function consolidatedPnl(filters: LedgerFilters = {}): Promise<{
   from: string | null;
   to: string | null;
   companies: ConsolidatedRow[];
   totals: { revenue: number; costs: number; ganda: number; result: number };
-} {
-  const { companies, totals, from, to } = companyPnl(filters);
+}> {
+  const { companies, totals, from, to } = await companyPnl(filters);
   const rows: ConsolidatedRow[] = companies.map((c) => ({
     companyId: c.companyId,
     companyName: c.companyName,

@@ -13,7 +13,7 @@ import { dashboardForRole } from "@/lib/dashboard";
 export async function GET() {
   const auth = await requireAuth();
   if ("response" in auth) return auth.response;
-  const data = dashboardForRole(auth.user.role, {
+  const data = await dashboardForRole(auth.user.role, {
     name: auth.user.fullName,
     username: auth.user.username,
   });

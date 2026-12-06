@@ -16,9 +16,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const auth = await requireRoles([...ROLES]);
   if ("response" in auth) return auth.response;
   const { id } = await params;
-  const vendor = getVendor(id);
+  const vendor = await getVendor(id);
   if (!vendor) return error("Vendor not found", 404);
-  const advances = getDb().prepare("SELECT * FROM vendor_advances WHERE vendor_id = ? ORDER BY advance_date DESC, created_at DESC").all(id);
+  const advances = await getDb().prepare("SELECT * FROM vendor_advances WHERE vendor_id = ? ORDER BY advance_date DESC, created_at DESC").all(id);
   return json({ vendor, advances });
 }
 
@@ -26,7 +26,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const auth = await requireRoles([...ROLES]);
   if ("response" in auth) return auth.response;
   const { id } = await params;
-  const vendor = getVendor(id);
+  const vendor = await getVendor(id);
   if (!vendor) return error("Vendor not found", 404);
   const body = await req.json().catch(() => ({}));
   const date = String(body.date || "");
@@ -35,7 +35,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!Number.isFinite(amount) || amount <= 0) return error("amount must be more than 0", 400);
   const advId = cuid();
   const now = nowIso();
-  getDb()
+  await getDb()
     .prepare(
       `INSERT INTO vendor_advances (id, vendor_id, advance_date, amount, reason, reference, applied_in_month, created_by_id, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`
@@ -46,11 +46,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       body.reference ? String(body.reference).trim() : null,
       auth.user.id, now, now
     );
-  writeAudit({
+  await writeAudit({
     actor: auth.user, action: "CREATE", recordType: "VendorAdvance", recordId: advId,
     summary: `Recorded advance of SAR ${amount} to vendor ${vendor.name}${body.reference ? ` (${body.reference})` : ""}`,
     newValue: { amount, date },
   });
-  const advance = getDb().prepare("SELECT * FROM vendor_advances WHERE id = ?").get(advId);
+  const advance = await getDb().prepare("SELECT * FROM vendor_advances WHERE id = ?").get(advId);
   return json({ advance }, 201);
 }

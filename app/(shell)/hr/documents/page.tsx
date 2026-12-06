@@ -185,7 +185,7 @@ export default function DocumentsPage() {
                   <td className="px-2 py-2 text-slate-900">{r.occupation}</td>
                   <td className="px-2 py-2 text-slate-600">{r.document_type}{r.required ? "" : " (optional)"}</td>
                   <td className="px-2 py-2 text-slate-500">{r.notes || "—"}</td>
-                  <td className="px-2 py-2 text-right">{canWrite && <button className="text-xs text-slate-500 hover:text-red-700" onClick={() => removeReq(r.id)}>Remove</button>}</td>
+                  <td className="px-2 py-2 text-right">{canWrite && <button className="text-xs text-slate-500 hover:text-red-700" onClick={async () => await removeReq(r.id)}>Remove</button>}</td>
                 </tr>
               ))}
             </tbody>

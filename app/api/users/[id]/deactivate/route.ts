@@ -7,10 +7,10 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   if ("response" in auth) return auth.response;
   const { id } = await params;
   if (id === auth.user.id) return error("You cannot deactivate your own account", 400);
-  const row = getDb().prepare("SELECT username, status FROM users WHERE id = ?").get(id) as { username: string; status: string } | undefined;
+  const row = await getDb().prepare("SELECT username, status FROM users WHERE id = ?").get(id) as { username: string; status: string } | undefined;
   if (!row) return error("User not found", 404);
   const next = row.status === "ACTIVE" ? "DEACTIVATED" : "ACTIVE";
-  getDb().prepare("UPDATE users SET status=?, updated_at=? WHERE id=?").run(next, nowIso(), id);
-  writeAudit({ actor: auth.user, action: next === "DEACTIVATED" ? "USER_DEACTIVATE" : "USER_ACTIVATE", recordType: "User", recordId: id, summary: `${next === "DEACTIVATED" ? "Deactivated" : "Reactivated"} user ${row.username}` });
+  await getDb().prepare("UPDATE users SET status=?, updated_at=? WHERE id=?").run(next, nowIso(), id);
+  await writeAudit({ actor: auth.user, action: next === "DEACTIVATED" ? "USER_DEACTIVATE" : "USER_ACTIVATE", recordType: "User", recordId: id, summary: `${next === "DEACTIVATED" ? "Deactivated" : "Reactivated"} user ${row.username}` });
   return json({ ok: true, status: next });
 }

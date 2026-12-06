@@ -25,11 +25,11 @@ export async function GET(req: Request) {
   if (!includeInactive) { sql += " AND d.is_active = 1"; }
   if (search) { sql += " AND (e.full_name LIKE ? OR e.employee_code LIKE ?)"; params.push(`%${search}%`, `%${search}%`); }
   sql += " ORDER BY d.expiry_date";
-  const rows = getDb().prepare(sql).all(...params) as unknown as Omit<DocumentRow, "state" | "days_to_expiry">[];
+  const rows = await getDb().prepare(sql).all(...params) as unknown as Omit<DocumentRow, "state" | "days_to_expiry">[];
   const documents = rows.map(withExpiry).filter((d) => !state || d.state === state);
-  const employees = getDb().prepare(`SELECT ${EMPLOYEE_SELECT} ORDER BY e.employee_code`).all() as unknown as EmployeeRow[];
-  const missing = employees.flatMap((e) =>
-    missingRequiredDocuments(e).map((m) => ({
+  const employees = await getDb().prepare(`SELECT ${EMPLOYEE_SELECT} ORDER BY e.employee_code`).all() as unknown as EmployeeRow[];
+  const missing = employees.flatMap(async (e) =>
+    (await missingRequiredDocuments(e)).map((m) => ({
       employee_id: e.id,
       employee_code: e.employee_code,
       employee_name: e.full_name,

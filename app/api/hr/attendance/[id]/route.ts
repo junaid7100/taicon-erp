@@ -23,7 +23,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const auth = await requireAuth();
   if ("response" in auth) return auth.response;
   const { id } = await params;
-  const row = getAttendance(id);
+  const row = await getAttendance(id);
   if (!row) return error("Attendance record not found", 404);
   return json({ attendance: row });
 }
@@ -32,7 +32,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const auth = await requireAuth();
   if ("response" in auth) return auth.response;
   const { id } = await params;
-  const row = getAttendance(id);
+  const row = await getAttendance(id);
   if (!row) return error("Attendance record not found", 404);
   const body = await req.json().catch(() => ({}));
   const wantsOperational = OPERATIONAL_FIELDS.some((f) => body[f] !== undefined);
@@ -66,8 +66,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (body.projectId !== undefined) {
     const projectId = body.projectId || null;
     if (projectId) {
-      const emp = getDb().prepare("SELECT company_id FROM employees WHERE id = ?").get(row.employee_id) as { company_id: string } | undefined;
-      const project = getDb().prepare("SELECT id FROM projects WHERE id = ? AND company_id = ?").get(projectId, emp?.company_id ?? null) as { id: string } | undefined;
+      const emp = await getDb().prepare("SELECT company_id FROM employees WHERE id = ?").get(row.employee_id) as { company_id: string } | undefined;
+      const project = await getDb().prepare("SELECT id FROM projects WHERE id = ? AND company_id = ?").get(projectId, emp?.company_id ?? null) as { id: string } | undefined;
       if (!project) return error("Project must belong to the employee's company", 400);
     }
     changes.project_id = projectId;
@@ -80,14 +80,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   }
   if (Object.keys(changes).length === 0) return error("Nothing to update", 400);
   const cols = Object.keys(changes);
-  getDb()
+  await getDb()
     .prepare(`UPDATE employee_attendance SET ${cols.map((c) => `${c} = ?`).join(", ")}, updated_at = ? WHERE id = ?`)
     .run(...(Object.values(changes) as (string | number | null)[]), nowIso(), id);
-  writeAudit({
+  await writeAudit({
     actor: auth.user, action: "UPDATE", recordType: "EmployeeAttendance", recordId: id,
     summary: `Updated attendance for ${row.employee_code} on ${row.work_date}`,
     oldValue: { status: row.status, overtimeHours: row.overtime_hours, overtimeAmount: row.overtime_amount, fridayAmount: row.friday_amount, watchmanAmount: row.watchman_amount },
     newValue: changes,
   });
-  return json({ attendance: getAttendance(id) });
+  return json({ attendance: await getAttendance(id) });
 }

@@ -9,8 +9,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const auth = await requireRoles([...READ_ROLES]);
   if ("response" in auth) return auth.response;
   const { id } = await params;
-  const snapshot = getTimesheetSnapshot(id);
+  const snapshot = await getTimesheetSnapshot(id);
   if (!snapshot) return error("Timesheet not found", 404);
-  const live = computeTimesheet(snapshot.equipmentId, snapshot.month);
+  const live = await computeTimesheet(snapshot.equipmentId, snapshot.month);
   return json({ timesheet: snapshot, live });
 }

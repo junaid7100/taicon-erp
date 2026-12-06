@@ -184,7 +184,7 @@ export default function EmployeeDetailPage({ params }: { params: Promise<{ id: s
                   <td className="px-2 py-2 text-slate-600">{formatDateShort(d.issue_date)}</td>
                   <td className="px-2 py-2 text-slate-600">{formatDateShort(d.expiry_date)}</td>
                   <td className="px-2 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATE_STYLE[d.state] || ""}`}>{d.state}{d.days_to_expiry !== null && d.state !== "Expired" ? ` (${d.days_to_expiry}d)` : ""}</span></td>
-                  <td className="px-2 py-2 text-right">{canWrite && <button className="text-xs text-slate-500 hover:text-red-700" onClick={() => deactivateDoc(d.id)}>Deactivate</button>}</td>
+                  <td className="px-2 py-2 text-right">{canWrite && <button className="text-xs text-slate-500 hover:text-red-700" onClick={async () => await deactivateDoc(d.id)}>Deactivate</button>}</td>
                 </tr>
               ))}
             </tbody>

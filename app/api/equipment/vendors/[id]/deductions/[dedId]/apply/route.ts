@@ -11,9 +11,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const auth = await requireRoles([...ROLES]);
   if ("response" in auth) return auth.response;
   const { id, dedId } = await params;
-  const vendor = getVendor(id);
+  const vendor = await getVendor(id);
   if (!vendor) return error("Vendor not found", 404);
-  const ded = getVendorDeduction(dedId);
+  const ded = await getVendorDeduction(dedId);
   if (!ded || ded.vendor_id !== id) return error("Deduction not found", 404);
   const body = await req.json().catch(() => ({}));
   const month = String(body.month || "");
@@ -21,8 +21,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const amount = Number(body.amount);
   if (!Number.isFinite(amount) || amount <= 0) return error("amount must be more than 0", 400);
   try {
-    const updated = applyDeduction(dedId, month, amount, auth.user.id);
-    writeAudit({
+    const updated = await applyDeduction(dedId, month, amount, auth.user.id);
+    await writeAudit({
       actor: auth.user, action: "UPDATE", recordType: "VendorDeduction", recordId: dedId,
       summary: `Applied SAR ${amount} of the SAR ${ded.amount} deduction to ${monthLabel(month)} rent for vendor ${vendor.name} — now ${updated.status}`,
       oldValue: { appliedAmount: ded.applied_amount, status: ded.status },

@@ -10,7 +10,7 @@ import {
 export async function GET() {
   const auth = await requireRoles(["CHIEF_ADMIN"]);
   if ("response" in auth) return auth.response;
-  return json({ runs: listImportRuns().map(runPublic) });
+  return json({ runs: (await listImportRuns()).map(runPublic) });
 }
 
 export async function POST(req: Request) {
@@ -39,7 +39,7 @@ export async function POST(req: Request) {
   if (!data || data.headers.length === 0) return error("The sheet has no header row", 400);
   if (data.rows.length === 0) return error("The sheet has no data rows", 400);
   if (data.rows.length > IMPORT_MAX_ROWS) return error(`The sheet has ${data.rows.length} rows — the import limit is ${IMPORT_MAX_ROWS} rows per file`, 400);
-  const run = createImportRun({
+  const run = await createImportRun({
     fileName: file.name, entity, sheet, headers: data.headers, rows: data.rows,
     sheets: parsed.sheets, sheetsData: parsed.data, createdById: auth.user.id,
   });

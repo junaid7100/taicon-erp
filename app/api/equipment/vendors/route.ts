@@ -15,7 +15,7 @@ export async function GET(req: Request) {
   const auth = await requireRoles([...ROLES]);
   if ("response" in auth) return auth.response;
   const q = new URL(req.url).searchParams;
-  const vendors = listVendors(q.get("companyId") || undefined);
+  const vendors = await listVendors(q.get("companyId") || undefined);
   return json({ vendors, totals: { vendors: vendors.length, equipment: vendors.reduce((s, v) => s + v.equipment_count, 0) } });
 }
 
@@ -24,13 +24,13 @@ export async function POST(req: Request) {
   if ("response" in auth) return auth.response;
   const body = await req.json().catch(() => ({}));
   const companyId = String(body.companyId || "");
-  const company = getDb().prepare("SELECT id FROM companies WHERE id = ?").get(companyId) as { id: string } | undefined;
+  const company = await getDb().prepare("SELECT id FROM companies WHERE id = ?").get(companyId) as { id: string } | undefined;
   if (!company) return error("Company is required", 400);
   const name = String(body.name || "").trim();
   if (!name) return error("Vendor name is required", 400);
   const id = cuid();
   const now = nowIso();
-  getDb()
+  await getDb()
     .prepare(
       `INSERT INTO vendors (id, company_id, name, contact_person, phone, email, address, notes, is_active, created_by_id, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
@@ -41,10 +41,10 @@ export async function POST(req: Request) {
       String(body.email || "").trim() || null, String(body.address || "").trim() || null,
       String(body.notes || "").trim() || null, auth.user.id, now, now
     );
-  writeAudit({
+  await writeAudit({
     actor: auth.user, action: "CREATE", recordType: "Vendor", recordId: id,
     summary: `Registered vendor ${name}`,
     newValue: { name, companyId },
   });
-  return json({ vendor: getVendor(id) }, 201);
+  return json({ vendor: await getVendor(id) }, 201);
 }

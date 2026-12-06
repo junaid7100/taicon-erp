@@ -6,7 +6,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const auth = await requireAuth();
   if ("response" in auth) return auth.response;
   const { id } = await params;
-  const row = getDb().prepare("SELECT * FROM companies WHERE id = ?").get(id) as Record<string, unknown> | undefined;
+  const row = await getDb().prepare("SELECT * FROM companies WHERE id = ?").get(id) as Record<string, unknown> | undefined;
   if (!row) return error("Company not found", 404);
   return json({ company: row });
 }
@@ -18,7 +18,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if ("response" in auth) return auth.response;
   const { id } = await params;
   const body = await req.json().catch(() => ({}));
-  const old = getDb().prepare("SELECT * FROM companies WHERE id = ?").get(id) as Record<string, unknown> | undefined;
+  const old = await getDb().prepare("SELECT * FROM companies WHERE id = ?").get(id) as Record<string, unknown> | undefined;
   if (!old) return error("Company not found", 404);
   const next = {
     name: body.name ?? old.name,
@@ -28,9 +28,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     tax_info: body.taxInfo ?? old.tax_info,
     registration_info: body.registrationInfo ?? old.registration_info,
   };
-  getDb()
+  await getDb()
     .prepare("UPDATE companies SET name=?, legal_name=?, status=?, bank_info=?, tax_info=?, registration_info=?, updated_at=? WHERE id=?")
     .run(next.name, next.legal_name, next.status, next.bank_info, next.tax_info, next.registration_info, nowIso(), id);
-  writeAudit({ actor: auth.user, action: "UPDATE", recordType: "Company", recordId: id, summary: `Updated company ${next.name}`, oldValue: old, newValue: next });
+  await writeAudit({ actor: auth.user, action: "UPDATE", recordType: "Company", recordId: id, summary: `Updated company ${next.name}`, oldValue: old, newValue: next });
   return json({ ok: true });
 }

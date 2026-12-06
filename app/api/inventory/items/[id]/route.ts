@@ -10,16 +10,16 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const auth = await requireRoles([...READ]);
   if ("response" in auth) return auth.response;
   const { id } = await params;
-  const item = getItem(id);
+  const item = await getItem(id);
   if (!item) return error("Item not found", 404);
-  return json({ item: { ...item, variants: listVariants(id, true) } });
+  return json({ item: { ...item, variants: await listVariants(id, true) } });
 }
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireRoles([...WRITE]);
   if ("response" in auth) return auth.response;
   const { id } = await params;
-  const item = getItem(id);
+  const item = await getItem(id);
   if (!item) return error("Item not found", 404);
   const body = await req.json().catch(() => ({}));
   const sets: string[] = [];
@@ -31,11 +31,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     sets.push("name = ?"); values.push(name); oldValues.name = item.name;
   }
   if (body.categoryId !== undefined) {
-    if (!validMasterValue(String(body.categoryId), "INVENTORY_CATEGORY")) return error("Category must be an active inventory category", 400);
+    if (!await validMasterValue(String(body.categoryId), "INVENTORY_CATEGORY")) return error("Category must be an active inventory category", 400);
     sets.push("category_id = ?"); values.push(String(body.categoryId)); oldValues.categoryId = item.category_id;
   }
   if (body.unitId !== undefined) {
-    if (!validMasterValue(String(body.unitId), "UNIT")) return error("Unit must be an active unit", 400);
+    if (!await validMasterValue(String(body.unitId), "UNIT")) return error("Unit must be an active unit", 400);
     sets.push("unit_id = ?"); values.push(String(body.unitId)); oldValues.unitId = item.unit_id;
   }
   if (body.description !== undefined) {
@@ -57,11 +57,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (sets.length === 0) return error("Nothing to update", 400);
   sets.push("updated_at = ?");
   values.push(nowIso(), id);
-  getDb().prepare(`UPDATE inventory_items SET ${sets.join(", ")} WHERE id = ?`).run(...values);
-  writeAudit({
+  await getDb().prepare(`UPDATE inventory_items SET ${sets.join(", ")} WHERE id = ?`).run(...values);
+  await writeAudit({
     actor: auth.user, action: "UPDATE", recordType: "InventoryItem", recordId: id,
     summary: `Updated inventory item ${item.name}`,
     oldValue: oldValues, newValue: body,
   });
-  return json({ item: { ...getItem(id), variants: listVariants(id, true) } });
+  return json({ item: { ...await getItem(id), variants: await listVariants(id, true) } });
 }

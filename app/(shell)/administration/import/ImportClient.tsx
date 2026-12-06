@@ -91,7 +91,7 @@ export default function ImportClient() {
     if (!res.ok) { setNotice(data.error || "Validation failed."); return; }
     setMapping(data.suggestedMapping || mapping);
     setNotice(`Dry run: ${data.validation.ok} of ${data.validation.total} rows valid, ${data.validation.failed} failed, ${data.validation.duplicates} duplicates. Nothing was written.`);
-    openRun(selected.id);
+    await openRun(selected.id);
   }
 
   async function confirmImport() {
@@ -102,7 +102,7 @@ export default function ImportClient() {
     setBusy("");
     if (!res.ok) { setNotice(data.error || "Import failed."); return; }
     setNotice(`Imported ${data.imported} rows (${data.failed} failed, ${data.duplicates} duplicates). See the reconciliation report below.`);
-    openRun(selected.id);
+    await openRun(selected.id);
     load();
   }
 
@@ -158,7 +158,7 @@ export default function ImportClient() {
               <tbody>
                 {runs.map((r) => (
                   <tr key={r.id} className="border-t border-slate-100">
-                    <td className="py-2 pr-2"><button className="text-left text-teal-700 underline" onClick={() => openRun(r.id)}>{r.fileName}</button><div className="text-xs text-slate-400">{formatRiyadh(r.createdAt)}</div></td>
+                    <td className="py-2 pr-2"><button className="text-left text-teal-700 underline" onClick={async () => await openRun(r.id)}>{r.fileName}</button><div className="text-xs text-slate-400">{formatRiyadh(r.createdAt)}</div></td>
                     <td className="py-2 pr-2">{r.entity}</td>
                     <td className="py-2 pr-2">{r.status}</td>
                     <td className="py-2 pr-2">{r.rowsTotal}</td>

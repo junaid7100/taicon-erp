@@ -22,6 +22,6 @@ export async function GET(req: Request) {
   // Company G&A month instead — G&A is reported separately in the
   // Company P&L (spec §14), not mixed into project expenses.
   filters.kind = q.get("kind") === "ganda" ? "ganda" : "project";
-  const summary = monthlyExpenseTotals(month, filters);
+  const summary = await monthlyExpenseTotals(month, filters);
   return json({ summary });
 }

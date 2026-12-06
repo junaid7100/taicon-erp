@@ -12,7 +12,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const auth = await requireRoles(["CHIEF_ADMIN"]);
   if ("response" in auth) return auth.response;
   const { id } = await params;
-  const run = getImportRun(id);
+  const run = await getImportRun(id);
   if (!run) return error("Import run not found", 404);
   if (run.status === "COMPLETED") return error("This import is already completed — upload the file again to re-import it", 400);
   const group = getImportGroup(run.entity);
@@ -35,14 +35,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       return error(`Mapping for "${f.header}" points at a column that is not in the sheet: "${mapping[f.key]}"`, 400);
     }
   }
-  const validation = validateRows(group, rows, mapping);
+  const validation = await validateRows(group, rows, mapping);
   const summary = {
     total: validation.total, ok: validation.ok, failed: validation.failed, duplicates: validation.duplicates,
     unmappedValues: validation.unmappedValues, fileTotals: validation.fileTotals,
     rows: validation.rows.map((r) => ({ rowNo: r.rowNo, errors: r.errors, duplicate: r.duplicate, duplicateMessage: r.duplicateMessage, unmapped: r.unmapped, naturalKey: r.naturalKey, amount: r.amount, month: r.month })),
     preview: validation.preview,
   };
-  getDb().prepare("UPDATE import_runs SET sheet = ?, headers_json = ?, rows_total = ?, mapping_json = ?, validation_json = ?, status = 'VALIDATED', updated_at = ? WHERE id = ?")
+  await getDb().prepare("UPDATE import_runs SET sheet = ?, headers_json = ?, rows_total = ?, mapping_json = ?, validation_json = ?, status = 'VALIDATED', updated_at = ? WHERE id = ?")
     .run(sheet || run.sheet, JSON.stringify(headers), rows.length, JSON.stringify(mapping), JSON.stringify(summary), nowIso(), id);
-  return json({ run: getImportRun(id) ? { id, status: "VALIDATED" } : null, validation: summary, suggestedMapping: mapping });
+  return json({ run: await getImportRun(id) ? { id, status: "VALIDATED" } : null, validation: summary, suggestedMapping: mapping });
 }

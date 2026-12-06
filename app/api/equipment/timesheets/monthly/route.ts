@@ -11,12 +11,12 @@ export async function GET(req: Request) {
   const q = new URL(req.url).searchParams;
   const month = q.get("month") || new Date().toISOString().slice(0, 7);
   if (!isValidMonth(month)) return error("month must be YYYY-MM", 400);
-  const equipment = listEquipment({
+  const equipment = await listEquipment({
     companyId: q.get("companyId") || undefined,
     vendorId: q.get("vendorId") || undefined,
     ownership: q.get("ownership") || undefined,
   });
-  const rows = equipment.map((e) => computeTimesheet(e.id, month));
+  const rows = await Promise.all(equipment.map(async (e) => await computeTimesheet(e.id, month)));
   const counted = rows.reduce((s, r) => s + r.usedDays + r.idleDays + r.downDays, 0);
   const summary = {
     month,

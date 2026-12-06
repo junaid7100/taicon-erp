@@ -14,21 +14,21 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   if ("response" in auth) return auth.response;
   const { id } = await params;
   const employeeId = new URL(req.url).searchParams.get("employeeId") || "";
-  const run = getDb()
+  const run = await getDb()
     .prepare("SELECT r.*, c.name AS company_name FROM payroll_runs r LEFT JOIN companies c ON c.id = r.company_id WHERE r.id = ?")
     .get(id) as Record<string, unknown> | undefined;
   if (!run) return error("Payroll run not found", 404);
-  const employee = employeeId ? getEmployee(employeeId) : undefined;
+  const employee = employeeId ? await getEmployee(employeeId) : undefined;
   if (!employee) return error("employeeId is required", 400);
-  const line = getPayrollLine(id, employeeId);
+  const line = await getPayrollLine(id, employeeId);
   if (!line) return error("This employee has no salary line in this run", 404);
   const month = `${run.year}-${String(run.month as number).padStart(2, "0")}`;
-  const baseSalary = getSalaryProfile(employeeId)?.base_salary ?? 0;
-  const totals = monthlyAttendanceTotals(employeeId, month, baseSalary);
-  const advances = getDb()
+  const baseSalary = (await getSalaryProfile(employeeId))?.base_salary ?? 0;
+  const totals = await monthlyAttendanceTotals(employeeId, month, baseSalary);
+  const advances = await getDb()
     .prepare("SELECT id, advance_date, amount, reason, reference FROM employee_advances WHERE employee_id = ? AND recovered_in_run_id = ?")
     .all(employeeId, id) as Record<string, unknown>[];
-  const deductions = getDb()
+  const deductions = await getDb()
     .prepare(
       `SELECT d.id, d.deduction_date, d.amount, d.reason, d.reference, t.label AS deduction_type_label
        FROM employee_deductions d LEFT JOIN master_list_values t ON t.id = d.deduction_type_id

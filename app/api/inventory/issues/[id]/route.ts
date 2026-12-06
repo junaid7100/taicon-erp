@@ -7,7 +7,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const auth = await requireRoles([...READ]);
   if ("response" in auth) return auth.response;
   const { id } = await params;
-  const issue = getIssue(id);
+  const issue = await getIssue(id);
   if (!issue) return error("Issue not found", 404);
   return json({ issue });
 }

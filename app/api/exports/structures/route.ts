@@ -29,16 +29,16 @@ export async function GET(req: Request) {
   let columns: string[];
   let name: string;
   if (kind === "structures") {
-    rows = listStructures({ companyId }).map(structureWithProgress).map(structureCsvRow);
+    rows = (await Promise.all((await listStructures({ companyId })).map(structureWithProgress))).map(structureCsvRow);
     columns = [...STRUCTURE_CSV_COLUMNS];
     name = "structures";
   } else if (kind === "claims") {
-    rows = listClaims({ companyId, structureId }).map(claimCsvRow);
+    rows = (await listClaims({ companyId, structureId })).map(claimCsvRow);
     columns = [...CLAIM_CSV_COLUMNS];
     name = "structure-claims";
   } else {
     const month = q.get("month") || undefined;
-    rows = listProgressEntries({ companyId, structureId, month }).map(progressCsvRow);
+    rows = await Promise.all((await listProgressEntries({ companyId, structureId, month })).map(progressCsvRow));
     columns = [...PROGRESS_CSV_COLUMNS];
     name = "structure-progress";
   }

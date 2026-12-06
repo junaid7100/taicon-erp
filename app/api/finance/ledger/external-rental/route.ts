@@ -20,7 +20,7 @@ export async function GET(req: Request) {
   const where: string[] = [];
   const params: string[] = [];
   if (q.get("equipmentId")) { where.push("r.equipment_id = ?"); params.push(q.get("equipmentId")!); }
-  const rows = getDb()
+  const rows = await getDb()
     .prepare(
       `SELECT r.*, e.equipment_code AS equipment_code, e.registration_no AS registration_no,
          c.name AS company_name, pm.label AS payment_method_label, u.full_name AS entered_by_name
@@ -33,7 +33,7 @@ export async function GET(req: Request) {
        ORDER BY r.rental_from DESC, r.created_at DESC`
     )
     .all(...params) as Record<string, unknown>[];
-  const equipment = getDb()
+  const equipment = await getDb()
     .prepare("SELECT id, equipment_code, registration_no FROM equipment ORDER BY equipment_code")
     .all() as Record<string, unknown>[];
   return json({ entries: rows, total: rows.reduce((s, r) => s + Number(r.amount ?? 0), 0), equipment });
@@ -43,7 +43,7 @@ export async function POST(req: Request) {
   const auth = await requireRoles([...ROLES]);
   if ("response" in auth) return auth.response;
   const body = await req.json().catch(() => ({}));
-  const equipment = getEquipment(String(body.equipmentId || ""));
+  const equipment = await getEquipment(String(body.equipmentId || ""));
   if (!equipment) return error("Equipment not found", 400);
   const rentalFrom = String(body.rentalFrom || body.from || "");
   const rentalTo = String(body.rentalTo || body.to || "");
@@ -52,11 +52,11 @@ export async function POST(req: Request) {
   const amount = Number(body.amount);
   if (!Number.isFinite(amount) || amount <= 0) return error("amount must be more than 0", 400);
   const paymentMethodId = body.paymentMethodId ? String(body.paymentMethodId) : null;
-  if (paymentMethodId && !validMasterValue(paymentMethodId, "PAYMENT_METHOD")) return error("Payment method must be an active payment method", 400);
+  if (paymentMethodId && !await validMasterValue(paymentMethodId, "PAYMENT_METHOD")) return error("Payment method must be an active payment method", 400);
   const db = getDb();
   const now = nowIso();
   const id = cuid();
-  db.prepare(
+  await db.prepare(
     `INSERT INTO external_rental_income (id, equipment_id, rental_from, rental_to, amount, renter, reference,
        payment_method_id, notes, created_by_id, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -70,9 +70,9 @@ export async function POST(req: Request) {
   // The asset is rented out externally now: mark it so, so its covered
   // days count as utilised, not idle (spec §11).
   if (equipment.external_rental !== 1) {
-    db.prepare("UPDATE equipment SET external_rental = 1, updated_at = ? WHERE id = ?").run(now, equipment.id);
+    await db.prepare("UPDATE equipment SET external_rental = 1, updated_at = ? WHERE id = ?").run(now, equipment.id);
   }
-  writeAudit({
+  await writeAudit({
     actor: auth.user, action: "CREATE", recordType: "ExternalRentalIncome", recordId: id,
     summary: `Recorded external rental income of SAR ${amount} for ${equipment.equipment_code} (${rentalFrom} – ${rentalTo}); asset marked externally rented`,
     newValue: { equipmentId: equipment.id, rentalFrom, rentalTo, amount },

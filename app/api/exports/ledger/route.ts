@@ -51,21 +51,21 @@ export async function GET(req: Request) {
   let base: string;
   let sheet: string;
   if (kind === "project-pnl") {
-    const pnl = projectPnl(filters);
+    const pnl = await projectPnl(filters);
     columns = [...PROJECT_PNL_CSV_COLUMNS];
     data = pnl.projects.map(projectPnlCsvRow);
     title = "TAICON ERP — Project P&L";
     base = "project-pnl";
     sheet = "Project P&L";
   } else if (kind === "company-pnl") {
-    const pnl = companyPnl(filters);
+    const pnl = await companyPnl(filters);
     columns = [...COMPANY_PNL_CSV_COLUMNS];
     data = pnl.companies.map(companyPnlCsvRow);
     title = "TAICON ERP — Company P&L";
     base = "company-pnl";
     sheet = "Company P&L";
   } else if (kind === "consolidated") {
-    const pnl = consolidatedPnl(filters);
+    const pnl = await consolidatedPnl(filters);
     columns = [...CONSOLIDATED_CSV_COLUMNS];
     data = pnl.companies.map(consolidatedCsvRow);
     title = "TAICON ERP — Consolidated P&L";
@@ -73,7 +73,7 @@ export async function GET(req: Request) {
     sheet = "Consolidated";
   } else {
     columns = [...LEDGER_CSV_COLUMNS];
-    data = listMoneyEvents(filters).map(ledgerCsvRow);
+    data = (await listMoneyEvents(filters)).map(ledgerCsvRow);
     title = "TAICON ERP — Money in / out";
     base = "ledger";
     sheet = "Ledger";

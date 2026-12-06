@@ -20,7 +20,7 @@ export const AUDIT_ACTIONS = [
   "LOGIN",
 ] as const;
 
-export function writeAudit(input: {
+export async function writeAudit(input: {
   actor: SessionUser | null;
   action: string;
   recordType: string;
@@ -30,7 +30,7 @@ export function writeAudit(input: {
   newValue?: unknown;
 }) {
   const db = getDb();
-  db.prepare(
+  await db.prepare(
     `INSERT INTO audit_events (id, actor_id, actor_name, actor_username, action, record_type, record_id, summary, old_value, new_value, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(

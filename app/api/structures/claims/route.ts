@@ -19,22 +19,22 @@ export async function GET(req: Request) {
   const auth = await requireRoles([...READ]);
   if ("response" in auth) return auth.response;
   const q = new URL(req.url).searchParams;
-  const claims = listClaims({
+  const claims = await listClaims({
     companyId: q.get("companyId") || undefined,
     structureId: q.get("structureId") || undefined,
     componentId: q.get("componentId") || undefined,
     month: q.get("month") || undefined,
   });
-  const structures = listStructures({ companyId: q.get("companyId") || undefined }).map((s) => {
-    const p = structureProgress(s.id);
+  const structures = await Promise.all((await listStructures({ companyId: q.get("companyId") || undefined })).map(async (s) => {
+    const p = await structureProgress(s.id);
     return {
       ...s,
       status: p.status,
       status_label: p.statusLabel,
       components: p.components,
-      claimed_total: claimTotalFor(s.id, null),
+      claimed_total: await claimTotalFor(s.id, null),
     };
-  });
+  }));
   return json({
     claims,
     totals: {
@@ -43,8 +43,8 @@ export async function GET(req: Request) {
       structuresPaid: new Set(claims.map((c) => c.structure_id)).size,
     },
     structures,
-    workComponents: listWorkComponents(),
-    companies: getDb().prepare("SELECT id, name FROM companies ORDER BY name").all(),
+    workComponents: await listWorkComponents(),
+    companies: await getDb().prepare("SELECT id, name FROM companies ORDER BY name").all(),
   });
 }
 
@@ -61,13 +61,13 @@ export async function POST(req: Request) {
     reference: body.reference ? String(body.reference) : null,
     attachmentFileId: body.attachmentFileId ? String(body.attachmentFileId) : null,
   };
-  const err = validateClaimInput(input);
+  const err = await validateClaimInput(input);
   if (err) return error(err, 400);
-  const claim = insertClaim(input, auth.user.id);
+  const claim = await insertClaim(input, auth.user.id);
   const where = claim.component_label
     ? `${claim.structure_reference} → ${claim.component_label}`
     : (claim.structure_reference ?? "structure");
-  writeAudit({
+  await writeAudit({
     actor: auth.user, action: "CREATE", recordType: "StructureClaim", recordId: claim.id,
     summary: `Recorded claim of SAR ${claim.amount.toLocaleString("en-US")} received for ${where} on ${claim.claim_date} — payment received, progress unchanged`,
     newValue: { structureId: input.structureId, componentId: input.componentId, amount: input.amount, claimDate: input.claimDate },

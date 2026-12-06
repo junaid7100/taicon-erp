@@ -7,7 +7,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const auth = await requireRoles(["CHIEF_ADMIN"]);
   if ("response" in auth) return auth.response;
   const { id } = await params;
-  const run = getImportRun(id);
+  const run = await getImportRun(id);
   if (!run) return error("Import run not found", 404);
   if (run.status !== "COMPLETED" || !run.reconciliation_json) {
     return error("This import has not completed yet — confirm it first, then read the reconciliation report", 400);

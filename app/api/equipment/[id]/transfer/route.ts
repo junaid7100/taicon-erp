@@ -10,25 +10,25 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const auth = await requireRoles(["ADMIN", "CHIEF_ADMIN"]);
   if ("response" in auth) return auth.response;
   const { id } = await params;
-  const eq = getEquipment(id);
+  const eq = await getEquipment(id);
   if (!eq) return error("Equipment not found", 404);
   const body = await req.json().catch(() => ({}));
   const projectId = body.projectId ? String(body.projectId) : null;
   if (projectId) {
-    const proj = getDb().prepare("SELECT id, name FROM projects WHERE id = ? AND company_id = ?").get(projectId, eq.company_id) as { id: string; name: string } | undefined;
+    const proj = await getDb().prepare("SELECT id, name FROM projects WHERE id = ? AND company_id = ?").get(projectId, eq.company_id) as { id: string; name: string } | undefined;
     if (!proj) return error("Project not found in this company", 400);
   }
   const fromDate = body.date ? String(body.date) : new Date().toISOString().slice(0, 10);
   if (!isValidDate(fromDate)) return error("date must be YYYY-MM-DD", 400);
   if (eq.project_id === projectId) return error("Equipment is already allocated there", 400);
   const projectName = projectId
-    ? (getDb().prepare("SELECT name FROM projects WHERE id = ?").get(projectId) as { name: string }).name
+    ? ((await getDb().prepare("SELECT name FROM projects WHERE id = ?").get(projectId)) as { name: string }).name
     : "Company level";
-  transferEquipment(id, projectId, fromDate, body.notes ? String(body.notes) : null, auth.user.id);
-  writeAudit({
+  await transferEquipment(id, projectId, fromDate, body.notes ? String(body.notes) : null, auth.user.id);
+  await writeAudit({
     actor: auth.user, action: "UPDATE", recordType: "Equipment", recordId: id,
     summary: `Transferred equipment ${eq.equipment_code} to ${projectName}`,
     oldValue: { projectId: eq.project_id }, newValue: { projectId, fromDate },
   });
-  return json({ equipment: getEquipment(id), allocations: getAllocations(id) });
+  return json({ equipment: await getEquipment(id), allocations: await getAllocations(id) });
 }

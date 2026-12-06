@@ -16,12 +16,12 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const auth = await requireRoles([...READ]);
   if ("response" in auth) return auth.response;
   const { id } = await params;
-  const structure = getStructure(id);
+  const structure = await getStructure(id);
   if (!structure) return error("Structure not found", 404);
   return json({
-    structure: structureWithProgress(structure),
-    progress: listProgressEntries({ structureId: id }),
-    claims: listClaims({ structureId: id }),
+    structure: await structureWithProgress(structure),
+    progress: await listProgressEntries({ structureId: id }),
+    claims: await listClaims({ structureId: id }),
   });
 }
 
@@ -29,7 +29,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const auth = await requireRoles([...WRITE]);
   if ("response" in auth) return auth.response;
   const { id } = await params;
-  const structure = getStructure(id);
+  const structure = await getStructure(id);
   if (!structure) return error("Structure not found", 404);
   const body = await req.json().catch(() => ({}));
   // Merge the body over the stored row, then validate the merged
@@ -47,14 +47,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const componentsGiven = Array.isArray(body.components);
   if (!componentsGiven) {
     // No component list supplied — keep the current links.
-    merged.components = (structureWithProgress(structure).components || []).map((c) => ({
+    merged.components = ((await structureWithProgress(structure)).components || []).map((c) => ({
       componentId: c.component_id,
       plannedWeight: c.planned_weight,
     }));
   }
-  const err = validateStructureInput(merged, id);
+  const err = await validateStructureInput(merged, id);
   if (err) return error(err, 400);
-  const resolved = resolveComponents(merged.components);
+  const resolved = await resolveComponents(merged.components);
   if (resolved.error) return error(resolved.error, 400);
   const db = getDb();
   const now = nowIso();
@@ -69,13 +69,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   push("total_weight", merged.totalWeight);
   if (body.isActive !== undefined) push("is_active", body.isActive ? 1 : 0);
   push("updated_at", now);
-  db.prepare(`UPDATE structures SET ${sets.join(", ")} WHERE id = ?`).run(...values, id);
-  if (componentsGiven) replaceStructureComponents(id, resolved.resolved, auth.user.id);
-  writeAudit({
+  await db.prepare(`UPDATE structures SET ${sets.join(", ")} WHERE id = ?`).run(...values, id);
+  if (componentsGiven) await replaceStructureComponents(id, resolved.resolved, auth.user.id);
+  await writeAudit({
     actor: auth.user, action: "UPDATE", recordType: "Structure", recordId: id,
     summary: `Updated structure ${merged.reference.trim()}`,
     oldValue: { reference: structure.reference, totalWeight: structure.total_weight },
     newValue: { reference: merged.reference.trim(), totalWeight: merged.totalWeight, components: resolved.resolved },
   });
-  return json({ structure: structureWithProgress(getStructure(id)!) });
+  return json({ structure: await structureWithProgress((await getStructure(id))!) });
 }

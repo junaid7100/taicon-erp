@@ -102,7 +102,7 @@ export default function TimesheetsPage() {
                     <td className="py-2 pr-3 font-medium">{sar(t.totalAmount)}</td>
                     <td className="py-2 pr-3">{t.idleExpense > 0 ? sar(t.idleExpense) : "—"}</td>
                     <td className="py-2 text-right">
-                      {canFinance && <button className={btnSecondary} onClick={() => generate(t.equipmentId, t.equipmentCode)}>{t.generatedAt ? "Regenerate" : "Generate"}</button>}
+                      {canFinance && <button className={btnSecondary} onClick={async () => await generate(t.equipmentId, t.equipmentCode)}>{t.generatedAt ? "Regenerate" : "Generate"}</button>}
                       {t.generatedAt && <span className="ml-2 text-xs text-slate-500">Generated</span>}
                     </td>
                   </tr>

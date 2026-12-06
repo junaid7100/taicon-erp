@@ -17,9 +17,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const auth = await requireRoles([...ROLES]);
   if ("response" in auth) return auth.response;
   const { id } = await params;
-  const expense = getExpense(id);
+  const expense = await getExpense(id);
   if (!expense || expense.is_g_and_a !== 1) return error("G&A expense not found", 404);
-  const attachments = getDb()
+  const attachments = await getDb()
     .prepare("SELECT id, original_name, mime_type, size_bytes, created_at FROM file_assets WHERE owner_type = 'Expense' AND owner_id = ? ORDER BY created_at DESC")
     .all(id) as Record<string, unknown>[];
   return json({ expense, attachments });
@@ -29,7 +29,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const auth = await requireRoles([...ROLES]);
   if ("response" in auth) return auth.response;
   const { id } = await params;
-  const expense = getExpense(id);
+  const expense = await getExpense(id);
   if (!expense || expense.is_g_and_a !== 1) return error("G&A expense not found", 404);
   const body = await req.json().catch(() => ({}));
   const merged: ExpenseInput = {
@@ -51,14 +51,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     notes: body.notes !== undefined ? String(body.notes || "") : expense.notes,
     receiptFileId: body.receiptFileId !== undefined ? (body.receiptFileId || null) : expense.receipt_file_id,
   };
-  const invalid = validateExpenseInput(merged);
+  const invalid = await validateExpenseInput(merged);
   if (invalid) return error(invalid, 400);
   const vat = vatAmounts(merged.taxType, merged.baseAmount, merged.vatRate ?? null);
   if (merged.pettyCashAllocationId) {
-    const room = checkPettyCashRoom(merged.pettyCashAllocationId, vat.totalAmount, id);
+    const room = await checkPettyCashRoom(merged.pettyCashAllocationId, vat.totalAmount, id);
     if (room) return error(room, 400);
   }
-  getDb()
+  await getDb()
     .prepare(
       `UPDATE expenses SET company_id = ?, ga_category_id = ?, expense_date = ?, tax_type = ?,
        base_amount = ?, vat_rate = ?, vat_amount = ?, total_amount = ?, payment_method_id = ?,
@@ -71,11 +71,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       merged.pettyCashAllocationId ?? null, merged.party?.trim() || null, merged.invoiceNo?.trim() || null,
       merged.notes?.trim() || null, merged.receiptFileId ?? null, nowIso(), id
     );
-  writeAudit({
+  await writeAudit({
     actor: auth.user, action: "UPDATE", recordType: "Expense", recordId: id,
     summary: `Updated Company G&A expense of SAR ${expense.total_amount} (${expense.ga_category_label})`,
     oldValue: { total: expense.total_amount, base: expense.base_amount, vat: expense.vat_amount, date: expense.expense_date },
     newValue: { total: vat.totalAmount, base: round2(merged.baseAmount), vat: vat.vatAmount, date: merged.expenseDate },
   });
-  return json({ expense: getExpense(id) });
+  return json({ expense: await getExpense(id) });
 }

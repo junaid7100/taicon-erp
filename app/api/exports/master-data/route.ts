@@ -21,7 +21,7 @@ export async function GET(req: Request) {
     ...(includeInactive ? [] : ["is_active = 1"]),
   ];
   const params: string[] = type ? [type] : [];
-  const values = getDb()
+  const values = await getDb()
     .prepare(
       `SELECT type, label, code, sort_order, weight, description, is_active
        FROM master_list_values ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY type, sort_order, label`

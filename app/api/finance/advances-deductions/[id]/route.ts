@@ -28,10 +28,10 @@ const DEDUCTION_SELECT = `
   LEFT JOIN master_list_values t ON t.id = d.deduction_type_id
 `;
 
-function find(id: string) {
-  const advance = getDb().prepare(`SELECT ${ADVANCE_SELECT} WHERE a.id = ?`).get(id) as Record<string, unknown> | undefined;
+async function find(id: string) {
+  const advance = await getDb().prepare(`SELECT ${ADVANCE_SELECT} WHERE a.id = ?`).get(id) as Record<string, unknown> | undefined;
   if (advance) return { kind: "advance" as const, row: advance };
-  const deduction = getDb().prepare(`SELECT ${DEDUCTION_SELECT} WHERE d.id = ?`).get(id) as Record<string, unknown> | undefined;
+  const deduction = await getDb().prepare(`SELECT ${DEDUCTION_SELECT} WHERE d.id = ?`).get(id) as Record<string, unknown> | undefined;
   if (deduction) return { kind: "deduction" as const, row: deduction };
   return null;
 }
@@ -40,7 +40,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const auth = await requireRoles([...ROLES]);
   if ("response" in auth) return auth.response;
   const { id } = await params;
-  const found = find(id);
+  const found = await find(id);
   if (!found) return error("Record not found", 404);
   return json(found.kind === "advance" ? { advance: found.row } : { deduction: found.row });
 }
@@ -49,7 +49,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const auth = await requireRoles([...ROLES]);
   if ("response" in auth) return auth.response;
   const { id } = await params;
-  const found = find(id);
+  const found = await find(id);
   if (!found) return error("Record not found", 404);
   const { kind, row } = found;
   const applied = kind === "advance" ? row.recovered_in_run_id : row.applied_in_run_id;
@@ -69,7 +69,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (body.reference !== undefined) changes.reference = String(body.reference || "").trim() || null;
   if (kind === "deduction" && body.deductionTypeId !== undefined) {
     if (body.deductionTypeId) {
-      const ok = getDb().prepare("SELECT id FROM master_list_values WHERE id = ? AND type = 'DEDUCTION_TYPE' AND is_active = 1").get(body.deductionTypeId) as { id: string } | undefined;
+      const ok = await getDb().prepare("SELECT id FROM master_list_values WHERE id = ? AND type = 'DEDUCTION_TYPE' AND is_active = 1").get(body.deductionTypeId) as { id: string } | undefined;
       if (!ok) return error("Deduction type must be an active deduction type", 400);
     }
     changes.deduction_type_id = body.deductionTypeId || null;
@@ -83,17 +83,17 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (kind === "advance" && body.pettyCashAllocationId !== undefined) {
     linkChange = body.pettyCashAllocationId ? String(body.pettyCashAllocationId) : null;
     if (linkChange) {
-      const alloc = getDb().prepare("SELECT id FROM petty_cash_allocations WHERE id = ?").get(linkChange) as { id: string } | undefined;
+      const alloc = await getDb().prepare("SELECT id FROM petty_cash_allocations WHERE id = ?").get(linkChange) as { id: string } | undefined;
       if (!alloc) return error("Petty-cash allocation not found", 400);
       const effectiveAmount = changes.amount !== undefined ? Number(changes.amount) : Number(row.amount);
-      const balance = allocationBalance(linkChange, { advanceId: id });
+      const balance = await allocationBalance(linkChange, { advanceId: id });
       if (round2(effectiveAmount) > balance.remaining) {
         return error(`This advance (SAR ${round2(effectiveAmount).toLocaleString("en-US")}) exceeds the remaining petty-cash balance of SAR ${balance.remaining.toLocaleString("en-US")}`, 400);
       }
     }
   } else if (kind === "advance" && changes.amount !== undefined && row.petty_cash_allocation_id) {
     // Amount changed on an advance already paid from petty cash.
-    const balance = allocationBalance(String(row.petty_cash_allocation_id), { advanceId: id });
+    const balance = await allocationBalance(String(row.petty_cash_allocation_id), { advanceId: id });
     if (round2(Number(changes.amount)) > balance.remaining) {
       return error(`This advance (SAR ${round2(Number(changes.amount)).toLocaleString("en-US")}) exceeds the remaining petty-cash balance of SAR ${balance.remaining.toLocaleString("en-US")}`, 400);
     }
@@ -101,23 +101,23 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const table = kind === "advance" ? "employee_advances" : "employee_deductions";
   if (Object.keys(changes).length > 0) {
     const cols = Object.keys(changes);
-    getDb()
+    await getDb()
       .prepare(`UPDATE ${table} SET ${cols.map((c) => `${c} = ?`).join(", ")}, updated_at = ? WHERE id = ?`)
       .run(...(Object.values(changes) as (string | number | null)[]), nowIso(), id);
   }
   if (linkChange !== undefined) {
-    getDb().prepare("DELETE FROM petty_cash_advance_links WHERE advance_id = ?").run(id);
+    await getDb().prepare("DELETE FROM petty_cash_advance_links WHERE advance_id = ?").run(id);
     if (linkChange) {
-      getDb()
+      await getDb()
         .prepare("INSERT INTO petty_cash_advance_links (id, allocation_id, advance_id, created_at) VALUES (?, ?, ?, ?)")
         .run(cuid(), linkChange, id, nowIso());
     }
   }
-  writeAudit({
+  await writeAudit({
     actor: auth.user, action: "UPDATE", recordType: kind === "advance" ? "EmployeeAdvance" : "EmployeeDeduction", recordId: id,
     summary: `Updated ${kind} of SAR ${row.amount} for ${row.employee_code}`,
     oldValue: { amount: row.amount, reason: row.reason, reference: row.reference, pettyCashAllocationId: row.petty_cash_allocation_id ?? null },
     newValue: { ...changes, ...(linkChange !== undefined ? { pettyCashAllocationId: linkChange } : {}) },
   });
-  return json(find(id)!.kind === "advance" ? { advance: find(id)!.row } : { deduction: find(id)!.row });
+  return json((await find(id))!.kind === "advance" ? { advance: (await find(id))!.row } : { deduction: (await find(id))!.row });
 }

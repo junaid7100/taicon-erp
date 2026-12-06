@@ -22,14 +22,14 @@ export async function GET(req: Request) {
   const state = q.get("state") as "Normal" | "Expiring Soon" | "Urgent" | "Expires Today" | "Expired" | null;
   const validStates = ["Normal", "Expiring Soon", "Urgent", "Expires Today", "Expired"];
   if (state && !validStates.includes(state)) return error("Unknown expiry state", 400);
-  const { documents, counts } = listCompanyDocuments({
+  const { documents, counts } = await listCompanyDocuments({
     companyId: q.get("companyId") || undefined,
     state: state || undefined,
     includeInactive: q.get("includeInactive") === "1",
   });
   const db = getDb();
-  const companies = (db.prepare("SELECT id, name FROM companies ORDER BY name").all() as { id: string; name: string }[]).map((c) => ({ id: c.id, name: c.name }));
-  const documentTypes = (db.prepare("SELECT id, label AS name FROM master_list_values WHERE type = 'DOCUMENT_TYPE' AND is_active = 1 ORDER BY label").all() as { id: string; name: string }[]);
+  const companies = ((await db.prepare("SELECT id, name FROM companies ORDER BY name").all()) as { id: string; name: string }[]).map((c) => ({ id: c.id, name: c.name }));
+  const documentTypes = (await db.prepare("SELECT id, label AS name FROM master_list_values WHERE type = 'DOCUMENT_TYPE' AND is_active = 1 ORDER BY label").all() as { id: string; name: string }[]);
   return json({
     documents,
     counts,
@@ -51,10 +51,10 @@ export async function POST(req: Request) {
     expiryDate: body.expiryDate ? String(body.expiryDate) : null,
     fileId: body.fileId ? String(body.fileId) : null,
   };
-  const invalid = validateCompanyDocumentInput(input);
+  const invalid = await validateCompanyDocumentInput(input);
   if (invalid) return error(invalid, 400);
-  const doc = insertCompanyDocument(input, auth.user.id);
-  writeAudit({
+  const doc = await insertCompanyDocument(input, auth.user.id);
+  await writeAudit({
     actor: auth.user, action: "CREATE", recordType: "CompanyDocument", recordId: doc.id,
     summary: `Added ${doc.document_type_label} document for ${doc.company_name}${doc.document_number ? ` (${doc.document_number})` : ""}${doc.expiry_date ? `, expiring ${doc.expiry_date}` : ""}`,
     newValue: { documentTypeId: input.documentTypeId, documentNumber: input.documentNumber, expiryDate: input.expiryDate },

@@ -105,7 +105,7 @@ export default function EquipmentAttendancePage() {
                       </td>
                       <td className="py-2 pr-3 text-xs text-slate-600">{chosen ? classLabel(chosen.class) : r.attendance ? classLabel(r.attendance.status_class) : "—"}</td>
                       <td className="py-2 pr-3"><input className={inputCls} value={d.comment} onChange={(e) => setDraft({ ...draft, [r.id]: { ...d, comment: e.target.value } })} placeholder="Reason (breakdown, maintenance…)" /></td>
-                      <td className="py-2 text-right"><button className={btnPrimary} onClick={() => save(r.id, r.equipment_code)}>{r.attendance ? "Update" : "Save"}</button></td>
+                      <td className="py-2 text-right"><button className={btnPrimary} onClick={async () => await save(r.id, r.equipment_code)}>{r.attendance ? "Update" : "Save"}</button></td>
                     </tr>
                   );
                 })}

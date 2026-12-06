@@ -12,8 +12,8 @@ import { ATTENDANCE_SELECT, isValidDate, type AttendanceRow } from "@/lib/payrol
 const WRITE_ROLES = ["HR", "CHIEF_ADMIN"] as const;
 const MONEY_FIELDS = ["overtimeAmount", "fridayAmount", "watchmanAmount"] as const;
 
-function findExisting(employeeId: string, date: string, projectId: string | null) {
-  return getDb()
+async function findExisting(employeeId: string, date: string, projectId: string | null) {
+  return await getDb()
     .prepare(
       "SELECT id FROM employee_attendance WHERE employee_id = ? AND work_date = ? AND COALESCE(project_id, '') = COALESCE(?, '')"
     )
@@ -30,11 +30,11 @@ export async function GET(req: Request) {
   const companyId = q.get("companyId") || "";
   const projectId = q.get("projectId") || "";
   const company = companyId
-    ? (getDb().prepare("SELECT id FROM companies WHERE id = ?").get(companyId) as { id: string } | undefined)
-    : (getDb().prepare("SELECT id FROM companies ORDER BY name LIMIT 1").get() as { id: string } | undefined);
+    ? (await getDb().prepare("SELECT id FROM companies WHERE id = ?").get(companyId) as { id: string } | undefined)
+    : (await getDb().prepare("SELECT id FROM companies ORDER BY name LIMIT 1").get() as { id: string } | undefined);
   if (!company) return json({ date, projectId: projectId || null, rows: [] });
   if (projectId) {
-    const project = getDb().prepare("SELECT id FROM projects WHERE id = ? AND company_id = ?").get(projectId, company.id) as { id: string } | undefined;
+    const project = await getDb().prepare("SELECT id FROM projects WHERE id = ? AND company_id = ?").get(projectId, company.id) as { id: string } | undefined;
     if (!project) return error("Project must belong to the selected company", 400);
   }
   // Employees on this project, plus company-level employees (no project)
@@ -43,13 +43,13 @@ export async function GET(req: Request) {
   const params: string[] = [company.id];
   if (projectId) { sql += " AND (e.project_id = ? OR e.project_id IS NULL)"; params.push(projectId); }
   sql += " ORDER BY e.employee_code";
-  const employees = getDb().prepare(sql).all(...params) as unknown as EmployeeRow[];
-  const rows = employees.map((e) => {
-    const att = getDb()
+  const employees = await getDb().prepare(sql).all(...params) as unknown as EmployeeRow[];
+  const rows = await Promise.all(employees.map(async (e) => {
+    const att = await getDb()
       .prepare(`SELECT ${ATTENDANCE_SELECT} WHERE a.employee_id = ? AND a.work_date = ? AND COALESCE(a.project_id, '') = COALESCE(?, '')`)
       .get(e.id, date, projectId || null) as unknown as AttendanceRow | undefined;
     return { employee: e, attendance: att ?? null };
-  });
+  }));
   return json({ date, companyId: company.id, projectId: projectId || null, rows });
 }
 
@@ -62,7 +62,7 @@ export async function POST(req: Request) {
       return error("Money amounts are entered by Finance, not at attendance time (spec §6.2)", 400);
     }
   }
-  const employee = body.employeeId ? getEmployee(body.employeeId) : undefined;
+  const employee = body.employeeId ? await getEmployee(body.employeeId) : undefined;
   if (!employee) return error("Employee is required", 400);
   const date = String(body.date || "");
   if (!isValidDate(date)) return error("date must be YYYY-MM-DD", 400);
@@ -70,7 +70,7 @@ export async function POST(req: Request) {
   if (!["PRESENT", "ABSENT"].includes(status)) return error("status must be PRESENT or ABSENT", 400);
   const projectId = body.projectId || null;
   if (projectId) {
-    const project = getDb().prepare("SELECT id FROM projects WHERE id = ? AND company_id = ?").get(projectId, employee.company_id) as { id: string } | undefined;
+    const project = await getDb().prepare("SELECT id FROM projects WHERE id = ? AND company_id = ?").get(projectId, employee.company_id) as { id: string } | undefined;
     if (!project) return error("Project must belong to the employee's company", 400);
   }
   const overtimeHours = Number(body.overtimeHours ?? 0);
@@ -82,27 +82,27 @@ export async function POST(req: Request) {
   };
   const comment = String(body.comment || "").trim() || null;
   const now = nowIso();
-  const existing = findExisting(employee.id, date, projectId);
+  const existing = await findExisting(employee.id, date, projectId);
   if (existing) {
-    getDb()
+    await getDb()
       .prepare(
         `UPDATE employee_attendance SET status = ?, overtime_hours = ?, friday_duty = ?, watchman_duty = ?,
          watchman_double = ?, comment = ?, entered_by_id = ?, updated_at = ? WHERE id = ?`
       )
       .run(status, overtimeHours, flags.fridayDuty, flags.watchmanDuty, flags.watchmanDouble, comment, auth.user.id, now, existing.id);
-    writeAudit({ actor: auth.user, action: "UPDATE", recordType: "EmployeeAttendance", recordId: existing.id, summary: `Updated attendance for ${employee.employee_code} on ${date} (${status})`, newValue: { status, overtimeHours, ...flags } });
-    const row = getDb().prepare(`SELECT ${ATTENDANCE_SELECT} WHERE a.id = ?`).get(existing.id) as unknown as AttendanceRow;
+    await writeAudit({ actor: auth.user, action: "UPDATE", recordType: "EmployeeAttendance", recordId: existing.id, summary: `Updated attendance for ${employee.employee_code} on ${date} (${status})`, newValue: { status, overtimeHours, ...flags } });
+    const row = await getDb().prepare(`SELECT ${ATTENDANCE_SELECT} WHERE a.id = ?`).get(existing.id) as unknown as AttendanceRow;
     return json({ attendance: row, updated: true });
   }
   const id = cuid();
-  getDb()
+  await getDb()
     .prepare(
       `INSERT INTO employee_attendance (id, employee_id, project_id, work_date, status, overtime_hours,
          friday_duty, watchman_duty, watchman_double, comment, entered_by_id, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .run(id, employee.id, projectId, date, status, overtimeHours, flags.fridayDuty, flags.watchmanDuty, flags.watchmanDouble, comment, auth.user.id, now, now);
-  writeAudit({ actor: auth.user, action: "CREATE", recordType: "EmployeeAttendance", recordId: id, summary: `Recorded attendance for ${employee.employee_code} on ${date} (${status})`, newValue: { status, overtimeHours, ...flags } });
-  const row = getDb().prepare(`SELECT ${ATTENDANCE_SELECT} WHERE a.id = ?`).get(id) as unknown as AttendanceRow;
+  await writeAudit({ actor: auth.user, action: "CREATE", recordType: "EmployeeAttendance", recordId: id, summary: `Recorded attendance for ${employee.employee_code} on ${date} (${status})`, newValue: { status, overtimeHours, ...flags } });
+  const row = await getDb().prepare(`SELECT ${ATTENDANCE_SELECT} WHERE a.id = ?`).get(id) as unknown as AttendanceRow;
   return json({ attendance: row, updated: false }, 201);
 }

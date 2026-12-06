@@ -13,11 +13,11 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   const auth = await requireRoles([...ROLES]);
   if ("response" in auth) return auth.response;
   const { id } = await params;
-  const run = getDb().prepare("SELECT r.*, c.name AS company_name FROM payroll_runs r LEFT JOIN companies c ON c.id = r.company_id WHERE r.id = ?").get(id) as
+  const run = await getDb().prepare("SELECT r.*, c.name AS company_name FROM payroll_runs r LEFT JOIN companies c ON c.id = r.company_id WHERE r.id = ?").get(id) as
     | { id: string; company_name: string | null; month: number; year: number }
     | undefined;
   if (!run) return error("Payroll run not found", 404);
-  const lines = computeRun(id);
-  writeAudit({ actor: auth.user, action: "UPDATE", recordType: "PayrollRun", recordId: id, summary: `Recomputed payroll run for ${run.company_name}, ${monthLabel(`${run.year}-${String(run.month).padStart(2, "0")}`)} (${lines.length} employees)`, newValue: { month: run.month, year: run.year } });
+  const lines = await computeRun(id);
+  await writeAudit({ actor: auth.user, action: "UPDATE", recordType: "PayrollRun", recordId: id, summary: `Recomputed payroll run for ${run.company_name}, ${monthLabel(`${run.year}-${String(run.month).padStart(2, "0")}`)} (${lines.length} employees)`, newValue: { month: run.month, year: run.year } });
   return json({ run, lines });
 }

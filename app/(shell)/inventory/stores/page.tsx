@@ -111,7 +111,7 @@ export default function StoresPage() {
                         <td className="py-2 pr-2">{s.project_name ?? "Company level"}</td>
                         <td className="py-2 pr-2">{s.location ?? "—"}</td>
                         <td className="py-2">{s.is_active ? <span className="rounded bg-teal-50 px-2 py-0.5 text-xs font-medium text-teal-800">Active</span> : <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">Inactive</span>}</td>
-                        <td className="py-2 text-right"><button className={btnSecondary} onClick={() => toggleActive(s)}>{s.is_active ? "Deactivate" : "Reactivate"}</button></td>
+                        <td className="py-2 text-right"><button className={btnSecondary} onClick={async () => await toggleActive(s)}>{s.is_active ? "Deactivate" : "Reactivate"}</button></td>
                       </tr>
                     ))}
                   </tbody>

@@ -13,8 +13,8 @@ export const EMPLOYEE_STATUSES = ["WORKING", "VACATION", "REJOINING", "EXIT"] as
 export type EmployeeStatus = (typeof EMPLOYEE_STATUSES)[number];
 
 /** Next free employee code, e.g. EMP-0003. */
-export function nextEmployeeCode(): string {
-  const row = getDb()
+export async function nextEmployeeCode(): Promise<string> {
+  const row = await getDb()
     .prepare("SELECT employee_code FROM employees ORDER BY employee_code DESC LIMIT 1")
     .get() as { employee_code: string } | undefined;
   const n = row ? parseInt(row.employee_code.replace("EMP-", ""), 10) + 1 : 1;
@@ -61,8 +61,8 @@ export const EMPLOYEE_SELECT = `
   LEFT JOIN master_list_values o ON o.id = e.occupation_id
 `;
 
-export function getEmployee(id: string): EmployeeRow | undefined {
-  return getDb().prepare(`SELECT ${EMPLOYEE_SELECT} WHERE e.id = ?`).get(id) as unknown as EmployeeRow | undefined;
+export async function getEmployee(id: string): Promise<EmployeeRow | undefined> {
+  return await getDb().prepare(`SELECT ${EMPLOYEE_SELECT} WHERE e.id = ?`).get(id) as unknown as EmployeeRow | undefined;
 }
 
 export interface DocumentRow {
@@ -96,16 +96,16 @@ export function withExpiry(d: Omit<DocumentRow, "state" | "days_to_expiry">): Do
   return { ...d, state: expiryState(d.expiry_date), days_to_expiry: daysToExpiry(d.expiry_date) };
 }
 
-export function getDocument(id: string): DocumentRow | undefined {
-  const row = getDb().prepare(`SELECT ${DOCUMENT_SELECT} WHERE d.id = ?`).get(id) as
+export async function getDocument(id: string): Promise<DocumentRow | undefined> {
+  const row = await getDb().prepare(`SELECT ${DOCUMENT_SELECT} WHERE d.id = ?`).get(id) as
     | Omit<DocumentRow, "state" | "days_to_expiry">
     | undefined;
   return row ? withExpiry(row) : undefined;
 }
 
 /** Active documents for one employee, newest first, with expiry state. */
-export function getEmployeeDocuments(employeeId: string): DocumentRow[] {
-  const rows = getDb()
+export async function getEmployeeDocuments(employeeId: string): Promise<DocumentRow[]> {
+  const rows = await getDb()
     .prepare(`SELECT ${DOCUMENT_SELECT} WHERE d.employee_id = ? AND d.is_active = 1 ORDER BY d.expiry_date`)
     .all(employeeId) as unknown as Omit<DocumentRow, "state" | "days_to_expiry">[];
   return rows.map(withExpiry);
@@ -114,9 +114,9 @@ export function getEmployeeDocuments(employeeId: string): DocumentRow[] {
 /** Required document types for an occupation that the employee does NOT
  *  currently hold as an active document. Only Working employees are
  *  checked — Exit / Vacation staff do not raise missing-document alerts. */
-export function missingRequiredDocuments(employee: EmployeeRow): { document_type_id: string; label: string }[] {
+export async function missingRequiredDocuments(employee: EmployeeRow): Promise<{ document_type_id: string; label: string }[]> {
   if (employee.status !== "WORKING") return [];
-  const required = getDb()
+  const required = await getDb()
     .prepare(
       `SELECT r.document_type_id, t.label FROM occupation_requirements r
        JOIN master_list_values t ON t.id = r.document_type_id
@@ -124,14 +124,14 @@ export function missingRequiredDocuments(employee: EmployeeRow): { document_type
     )
     .all(employee.occupation_id) as { document_type_id: string; label: string }[];
   const held = new Set(
-    (getDb()
+    ((await getDb()
       .prepare("SELECT document_type_id FROM employee_documents WHERE employee_id = ? AND is_active = 1")
-      .all(employee.id) as { document_type_id: string }[]).map((r) => r.document_type_id)
+      .all(employee.id)) as { document_type_id: string }[]).map((r) => r.document_type_id)
   );
   return required.filter((r) => !held.has(r.document_type_id));
 }
 
-export function writeEmployeeHistory(input: {
+export async function writeEmployeeHistory(input: {
   employeeId: string;
   eventType: "CREATED" | "STATUS_CHANGE" | "TRANSFER" | "DOCUMENT_REPLACED" | "EDIT" | "SALARY_CHANGE";
   summary: string;
@@ -139,7 +139,7 @@ export function writeEmployeeHistory(input: {
   newValue?: unknown;
   actorId?: string | null;
 }) {
-  getDb()
+  await getDb()
     .prepare(
       `INSERT INTO employee_history (id, employee_id, event_type, summary, old_value, new_value, actor_id, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`

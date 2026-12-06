@@ -90,8 +90,8 @@ export default function UsersPage() {
                 <td className="px-4 py-3">
                   {u.id !== me && (
                     <span className="flex gap-3">
-                      <button className="text-sm font-medium text-teal-700" onClick={() => resetPassword(u.id)} title="Reset password to temporary">Reset password</button>
-                      <button className="text-sm text-slate-600" onClick={() => toggle(u.id)}>{u.status === "ACTIVE" ? "Deactivate" : "Reactivate"}</button>
+                      <button className="text-sm font-medium text-teal-700" onClick={async () => await resetPassword(u.id)} title="Reset password to temporary">Reset password</button>
+                      <button className="text-sm text-slate-600" onClick={async () => await toggle(u.id)}>{u.status === "ACTIVE" ? "Deactivate" : "Reactivate"}</button>
                     </span>
                   )}
                 </td>

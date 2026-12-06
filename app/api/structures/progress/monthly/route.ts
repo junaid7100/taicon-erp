@@ -8,5 +8,5 @@ export async function GET(req: Request) {
   const q = new URL(req.url).searchParams;
   const month = q.get("month") || new Date().toISOString().slice(0, 7);
   if (!isValidMonth(month)) return error("month must be YYYY-MM", 400);
-  return json(monthlyProgress(month, { companyId: q.get("companyId") || undefined }));
+  return json(await monthlyProgress(month, { companyId: q.get("companyId") || undefined }));
 }

@@ -18,7 +18,7 @@ export async function GET(req: Request) {
   if (!includeInactive) { sql += " AND is_active = 1"; }
   if (search) { sql += " AND label LIKE ?"; params.push(`%${search}%`); }
   sql += " ORDER BY type, sort_order, label";
-  const rows = getDb().prepare(sql).all(...params) as Record<string, unknown>[];
+  const rows = await getDb().prepare(sql).all(...params) as Record<string, unknown>[];
   return json({ values: rows, types: MASTER_TYPES });
 }
 
@@ -32,12 +32,12 @@ export async function POST(req: Request) {
   const id = cuid();
   const now = nowIso();
   try {
-    getDb()
+    await getDb()
       .prepare("INSERT INTO master_list_values (id, type, label, code, is_active, sort_order, weight, description, created_at, updated_at) VALUES (?, ?, ?, ?, 1, 0, ?, ?, ?, ?)")
       .run(id, body.type, body.label.trim(), body.code ?? null, body.weight ?? null, body.description ?? null, now, now);
   } catch {
     return error("That label already exists in this list", 409);
   }
-  writeAudit({ actor: auth.user, action: "CREATE", recordType: "MasterListValue", recordId: id, summary: `Added ${body.type} value "${body.label}"`, newValue: body });
+  await writeAudit({ actor: auth.user, action: "CREATE", recordType: "MasterListValue", recordId: id, summary: `Added ${body.type} value "${body.label}"`, newValue: body });
   return json({ value: { id } }, 201);
 }

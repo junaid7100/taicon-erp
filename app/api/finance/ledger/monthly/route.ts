@@ -14,5 +14,5 @@ export async function GET(req: Request) {
   const filters: { companyId?: string; projectId?: string } = {};
   if (q.get("companyId")) filters.companyId = q.get("companyId")!;
   if (q.get("projectId")) filters.projectId = q.get("projectId")!;
-  return json(monthlyLedger(month, filters));
+  return json(await monthlyLedger(month, filters));
 }

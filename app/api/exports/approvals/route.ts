@@ -17,7 +17,7 @@ export async function GET(req: Request) {
   const status = q.get("status") || "";
   const where = status ? "WHERE a.status = ?" : "";
   const params: string[] = status ? [status] : [];
-  const reqs = getDb()
+  const reqs = await getDb()
     .prepare(
       `SELECT a.*, ru.full_name AS requested_by_name, du.full_name AS decided_by_name
        FROM approval_requests a

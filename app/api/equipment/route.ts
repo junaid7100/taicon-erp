@@ -17,7 +17,7 @@ export async function GET(req: Request) {
   const auth = await requireRoles([...READ_ROLES]);
   if ("response" in auth) return auth.response;
   const q = new URL(req.url).searchParams;
-  const equipment = listEquipment({
+  const equipment = await listEquipment({
     companyId: q.get("companyId") || undefined,
     projectId: q.get("projectId") || undefined,
     vendorId: q.get("vendorId") || undefined,
@@ -28,8 +28,8 @@ export async function GET(req: Request) {
     rented: equipment.filter((e) => e.ownership === "RENTAL").length,
     owned: equipment.filter((e) => e.ownership === "COMPANY_OWNED").length,
   };
-  const types = getDb().prepare("SELECT * FROM master_list_values WHERE type='EQUIPMENT_TYPE' AND is_active=1 ORDER BY sort_order, label").all();
-  const vendors = getDb().prepare("SELECT * FROM vendors WHERE is_active=1 ORDER BY name").all();
+  const types = await getDb().prepare("SELECT * FROM master_list_values WHERE type='EQUIPMENT_TYPE' AND is_active=1 ORDER BY sort_order, label").all();
+  const vendors = await getDb().prepare("SELECT * FROM vendors WHERE is_active=1 ORDER BY name").all();
   return json({ equipment, totals, types, vendors });
 }
 
@@ -38,23 +38,23 @@ export async function POST(req: Request) {
   if ("response" in auth) return auth.response;
   const body = await req.json().catch(() => ({}));
   const companyId = String(body.companyId || "");
-  const company = getDb().prepare("SELECT id FROM companies WHERE id = ?").get(companyId) as { id: string } | undefined;
+  const company = await getDb().prepare("SELECT id FROM companies WHERE id = ?").get(companyId) as { id: string } | undefined;
   if (!company) return error("Company is required", 400);
   const typeId = String(body.typeId || "");
-  if (!validMasterValue(typeId, "EQUIPMENT_TYPE")) return error("Equipment type is required (an active Equipment types value)", 400);
+  if (!await validMasterValue(typeId, "EQUIPMENT_TYPE")) return error("Equipment type is required (an active Equipment types value)", 400);
   const ownership = String(body.ownership || "");
   if (ownership !== "RENTAL" && ownership !== "COMPANY_OWNED") return error("ownership must be RENTAL or COMPANY_OWNED", 400);
   const vendorId = body.vendorId ? String(body.vendorId) : null;
   if (ownership === "RENTAL") {
     if (!vendorId) return error("A rental equipment needs a vendor (owner)", 400);
-    const vendor = getDb().prepare("SELECT id FROM vendors WHERE id = ? AND company_id = ?").get(vendorId, companyId) as { id: string } | undefined;
+    const vendor = await getDb().prepare("SELECT id FROM vendors WHERE id = ? AND company_id = ?").get(vendorId, companyId) as { id: string } | undefined;
     if (!vendor) return error("Vendor not found in this company", 400);
   } else if (vendorId) {
     return error("Company-owned equipment has no vendor — the owner is the company", 400);
   }
   const projectId = body.projectId ? String(body.projectId) : null;
   if (projectId) {
-    const proj = getDb().prepare("SELECT id FROM projects WHERE id = ? AND company_id = ?").get(projectId, companyId) as { id: string } | undefined;
+    const proj = await getDb().prepare("SELECT id FROM projects WHERE id = ? AND company_id = ?").get(projectId, companyId) as { id: string } | undefined;
     if (!proj) return error("Project not found in this company", 400);
   }
   const rateBasis = String(body.rateBasis || "MONTHLY");
@@ -73,9 +73,9 @@ export async function POST(req: Request) {
   const licenceExpiry = body.operatorLicenceExpiry ? String(body.operatorLicenceExpiry) : null;
   if (licenceExpiry && !isValidDate(licenceExpiry)) return error("operatorLicenceExpiry must be YYYY-MM-DD", 400);
   const id = cuid();
-  const code = nextEquipmentCode();
+  const code = await nextEquipmentCode();
   const now = nowIso();
-  getDb()
+  await getDb()
     .prepare(
       `INSERT INTO equipment (id, equipment_code, company_id, project_id, vendor_id, ownership, type_id,
          registration_no, capacity, make, model, operator_name, operator_contact, operator_iqama,
@@ -93,16 +93,16 @@ export async function POST(req: Request) {
       vatRate ?? (ownership === "RENTAL" ? 15 : null), auth.user.id, now, now
     );
   // Opening allocation row (company level or the chosen project).
-  getDb()
+  await getDb()
     .prepare(
       `INSERT INTO equipment_allocations (id, equipment_id, project_id, allocated_from, allocated_to, notes, created_by_id, created_at)
        VALUES (?, ?, ?, ?, NULL, 'Registered', ?, ?)`
     )
     .run(cuid(), id, projectId, body.allocatedFrom && isValidDate(String(body.allocatedFrom)) ? String(body.allocatedFrom) : now.slice(0, 10), auth.user.id, now);
-  writeAudit({
+  await writeAudit({
     actor: auth.user, action: "CREATE", recordType: "Equipment", recordId: id,
     summary: `Registered ${ownership === "RENTAL" ? "rented" : "company-owned"} equipment ${code}${body.registrationNo ? ` (${body.registrationNo})` : ""}`,
     newValue: { code, ownership, typeId, monthlyRate, dailyRate, internalMonthlyCost },
   });
-  return json({ equipment: getEquipment(id), allocations: getAllocations(id), documents: getEquipmentDocuments(id) }, 201);
+  return json({ equipment: await getEquipment(id), allocations: await getAllocations(id), documents: await getEquipmentDocuments(id) }, 201);
 }

@@ -9,11 +9,11 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const auth = await requireRoles([...ROLES]);
   if ("response" in auth) return auth.response;
   const { id } = await params;
-  const run = getDb()
+  const run = await getDb()
     .prepare("SELECT r.*, c.name AS company_name FROM payroll_runs r LEFT JOIN companies c ON c.id = r.company_id WHERE r.id = ?")
     .get(id) as Record<string, unknown> | undefined;
   if (!run) return error("Payroll run not found", 404);
-  const lines = getPayrollLines(id);
+  const lines = await getPayrollLines(id);
   return json({
     run: { ...run, monthLabel: monthLabel(`${run.year}-${String(run.month as number).padStart(2, "0")}`) },
     lines,

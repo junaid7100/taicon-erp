@@ -18,16 +18,16 @@ export async function GET(req: Request) {
   const auth = await requireRoles([...READ]);
   if ("response" in auth) return auth.response;
   const q = new URL(req.url).searchParams;
-  const entries = listProgressEntries({
+  const entries = await listProgressEntries({
     companyId: q.get("companyId") || undefined,
     structureId: q.get("structureId") || undefined,
     componentId: q.get("componentId") || undefined,
     month: q.get("month") || undefined,
   });
-  const structures = listStructures({ companyId: q.get("companyId") || undefined }).map((s) => {
-    const p = structureProgress(s.id);
+  const structures = await Promise.all((await listStructures({ companyId: q.get("companyId") || undefined })).map(async (s) => {
+    const p = await structureProgress(s.id);
     return { ...s, status: p.status, status_label: p.statusLabel, components: p.components };
-  });
+  }));
   return json({
     progress: entries,
     totals: {
@@ -37,11 +37,11 @@ export async function GET(req: Request) {
       complete: entries.filter((e) => e.status === "COMPLETE").length,
     },
     structures,
-    workComponents: listWorkComponents(),
+    workComponents: await listWorkComponents(),
     statuses: (["NOT_STARTED", "PARTIALLY_COMPLETE", "COMPLETE"] as ProgressStatus[]).map((s) => ({
       value: s, label: PROGRESS_STATUS_LABELS[s],
     })),
-    companies: getDb().prepare("SELECT id, name FROM companies ORDER BY name").all(),
+    companies: await getDb().prepare("SELECT id, name FROM companies ORDER BY name").all(),
   });
 }
 
@@ -56,11 +56,11 @@ export async function POST(req: Request) {
     status: String(body.status || "") as ProgressStatus,
     note: body.note ? String(body.note) : null,
   };
-  const err = validateProgressInput(input);
+  const err = await validateProgressInput(input);
   if (err) return error(err, 400);
-  const entry = insertProgressEntry(input, auth.user.id);
+  const entry = await insertProgressEntry(input, auth.user.id);
   const where = entry.component_label ? `${entry.structure_reference} → ${entry.component_label}` : (entry.structure_reference ?? "structure");
-  writeAudit({
+  await writeAudit({
     actor: auth.user, action: "CREATE", recordType: "StructureProgress", recordId: entry.id,
     summary: `Progress for ${where}: ${entry.status_label} on ${entry.progress_date}`,
     newValue: { structureId: input.structureId, componentId: input.componentId, status: input.status, progressDate: input.progressDate },

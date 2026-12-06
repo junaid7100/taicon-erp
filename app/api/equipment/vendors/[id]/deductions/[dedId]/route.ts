@@ -12,11 +12,11 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const auth = await requireRoles([...ROLES]);
   if ("response" in auth) return auth.response;
   const { id, dedId } = await params;
-  const vendor = getVendor(id);
+  const vendor = await getVendor(id);
   if (!vendor) return error("Vendor not found", 404);
-  const ded = getVendorDeduction(dedId);
+  const ded = await getVendorDeduction(dedId);
   if (!ded || ded.vendor_id !== id) return error("Deduction not found", 404);
-  const applications = getDb().prepare("SELECT * FROM vendor_deduction_applications WHERE deduction_id = ? ORDER BY created_at").all(dedId);
+  const applications = await getDb().prepare("SELECT * FROM vendor_deduction_applications WHERE deduction_id = ? ORDER BY created_at").all(dedId);
   return json({ deduction: ded, applications });
 }
 
@@ -24,9 +24,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const auth = await requireRoles([...ROLES]);
   if ("response" in auth) return auth.response;
   const { id, dedId } = await params;
-  const vendor = getVendor(id);
+  const vendor = await getVendor(id);
   if (!vendor) return error("Vendor not found", 404);
-  const ded = getVendorDeduction(dedId);
+  const ded = await getVendorDeduction(dedId);
   if (!ded || ded.vendor_id !== id) return error("Deduction not found", 404);
   const body = await req.json().catch(() => ({}));
   const db = getDb();
@@ -73,11 +73,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     oldValues.amount = ded.amount; newValues.amount = amount;
   }
   if (sets.length === 0) return error("Nothing to update", 400);
-  db.prepare(`UPDATE vendor_deductions SET ${sets.join(", ")}, updated_at = ? WHERE id = ?`).run(...values, nowIso(), dedId);
-  writeAudit({
+  await db.prepare(`UPDATE vendor_deductions SET ${sets.join(", ")}, updated_at = ? WHERE id = ?`).run(...values, nowIso(), dedId);
+  await writeAudit({
     actor: auth.user, action: "UPDATE", recordType: "VendorDeduction", recordId: dedId,
     summary: `Updated deduction of SAR ${ded.amount} for vendor ${vendor.name}${newValues.status ? ` → ${newValues.status}` : ""}`,
     oldValue: oldValues, newValue: newValues,
   });
-  return json({ deduction: getVendorDeduction(dedId) });
+  return json({ deduction: await getVendorDeduction(dedId) });
 }

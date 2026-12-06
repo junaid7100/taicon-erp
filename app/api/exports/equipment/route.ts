@@ -37,22 +37,22 @@ export async function GET(req: Request) {
   let columns: string[];
   let name: string;
   if (kind === "register") {
-    const equipment = listEquipment({ companyId, vendorId });
+    const equipment = await listEquipment({ companyId, vendorId });
     rows = equipment.map(equipmentCsvRow);
     columns = [...EQUIPMENT_CSV_COLUMNS];
     name = "equipment-register";
   } else if (kind === "timesheet") {
     const month = q.get("month") || new Date().toISOString().slice(0, 7);
     if (!isValidMonth(month)) return error("month must be YYYY-MM", 400);
-    const equipment = listEquipment({ companyId, vendorId });
-    rows = equipment.map((e) => timesheetCsvRow(computeTimesheet(e.id, month)));
+    const equipment = await listEquipment({ companyId, vendorId });
+    rows = await Promise.all(equipment.map(async (e) => timesheetCsvRow(await computeTimesheet(e.id, month))));
     columns = [...TIMESHEET_CSV_COLUMNS];
     name = `equipment-timesheet-${month}`;
   } else if (kind === "attendance") {
     const month = q.get("month") || undefined;
     if (month && !isValidMonth(month)) return error("month must be YYYY-MM", 400);
     const equipmentId = q.get("equipmentId") || undefined;
-    rows = listEquipmentAttendance({ companyId, equipmentId, month }).map(equipmentAttendanceCsvRow);
+    rows = (await listEquipmentAttendance({ companyId, equipmentId, month })).map(equipmentAttendanceCsvRow);
     columns = [...EQUIPMENT_ATTENDANCE_CSV_COLUMNS];
     name = month ? `equipment-attendance-${month}` : "equipment-attendance";
   } else {
@@ -60,13 +60,13 @@ export async function GET(req: Request) {
     if (!isValidMonth(month)) return error("month must be YYYY-MM", 400);
     let vendors;
     if (vendorId) {
-      const v = getVendor(vendorId);
+      const v = await getVendor(vendorId);
       if (!v) return error("Vendor not found", 404);
       vendors = [v];
     } else {
-      vendors = listVendors(companyId);
+      vendors = await listVendors(companyId);
     }
-    rows = vendors.map((v) => vendorAccountCsvRow(v, vendorAccount(v.id, month)));
+    rows = await Promise.all(vendors.map(async (v) => vendorAccountCsvRow(v, await vendorAccount(v.id, month))));
     columns = [...VENDOR_ACCOUNT_CSV_COLUMNS];
     name = `vendor-accounts-${month}`;
   }

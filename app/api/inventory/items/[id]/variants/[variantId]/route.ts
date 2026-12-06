@@ -12,9 +12,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const auth = await requireRoles([...WRITE]);
   if ("response" in auth) return auth.response;
   const { id, variantId } = await params;
-  const item = getItem(id);
+  const item = await getItem(id);
   if (!item) return error("Item not found", 404);
-  const variant = getVariant(variantId);
+  const variant = await getVariant(variantId);
   if (!variant || variant.item_id !== id) return error("Variant not found", 404);
   const body = await req.json().catch(() => ({}));
   const sets: string[] = [];
@@ -23,7 +23,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (body.label !== undefined) {
     const label = String(body.label || "").trim();
     if (!label) return error("Variant label is required", 400);
-    const clash = getDb()
+    const clash = await getDb()
       .prepare("SELECT id FROM item_variants WHERE item_id = ? AND label = ? AND id != ?")
       .get(id, label, variantId) as { id: string } | undefined;
     if (clash) return error(`Variant "${label}" already exists for ${item.name}`, 400);
@@ -35,11 +35,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (sets.length === 0) return error("Nothing to update", 400);
   sets.push("updated_at = ?");
   values.push(nowIso(), variantId);
-  getDb().prepare(`UPDATE item_variants SET ${sets.join(", ")} WHERE id = ?`).run(...values);
-  writeAudit({
+  await getDb().prepare(`UPDATE item_variants SET ${sets.join(", ")} WHERE id = ?`).run(...values);
+  await writeAudit({
     actor: auth.user, action: "UPDATE", recordType: "ItemVariant", recordId: variantId,
     summary: `Updated variant "${variant.label}" of item ${item.name}`,
     oldValue: oldValues, newValue: body,
   });
-  return json({ variant: getVariant(variantId) });
+  return json({ variant: await getVariant(variantId) });
 }

@@ -8,12 +8,12 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   if ("response" in auth) return auth.response;
   const { id } = await params;
   if (id === auth.user.id) return error("You cannot reset your own password from here", 400);
-  const row = getDb().prepare("SELECT username FROM users WHERE id = ?").get(id) as { username: string } | undefined;
+  const row = await getDb().prepare("SELECT username FROM users WHERE id = ?").get(id) as { username: string } | undefined;
   if (!row) return error("User not found", 404);
   const tempPassword = generateTemporaryPassword();
-  getDb()
+  await getDb()
     .prepare("UPDATE users SET password_hash=?, password_status='TEMPORARY', updated_at=? WHERE id=?")
     .run(await hashPassword(tempPassword), nowIso(), id);
-  writeAudit({ actor: auth.user, action: "PASSWORD_RESET", recordType: "User", recordId: id, summary: `Reset password for ${row.username} to temporary` });
+  await writeAudit({ actor: auth.user, action: "PASSWORD_RESET", recordType: "User", recordId: id, summary: `Reset password for ${row.username} to temporary` });
   return json({ temporaryPassword: tempPassword });
 }

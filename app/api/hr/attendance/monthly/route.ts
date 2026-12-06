@@ -15,17 +15,17 @@ export async function GET(req: Request) {
   const companyId = q.get("companyId") || "";
   const projectId = q.get("projectId") || "";
   const company = companyId
-    ? (getDb().prepare("SELECT id, name FROM companies WHERE id = ?").get(companyId) as { id: string; name: string } | undefined)
-    : (getDb().prepare("SELECT id, name FROM companies ORDER BY name LIMIT 1").get() as { id: string; name: string } | undefined);
+    ? (await getDb().prepare("SELECT id, name FROM companies WHERE id = ?").get(companyId) as { id: string; name: string } | undefined)
+    : (await getDb().prepare("SELECT id, name FROM companies ORDER BY name LIMIT 1").get() as { id: string; name: string } | undefined);
   if (!company) return json({ month, totals: [] });
   let sql = "SELECT id FROM employees WHERE company_id = ?";
   const params: string[] = [company.id];
   if (projectId) { sql += " AND (project_id = ? OR project_id IS NULL)"; params.push(projectId); }
   sql += " ORDER BY employee_code";
-  const employees = getDb().prepare(sql).all(...params) as { id: string }[];
-  const totals = employees.map((e) => {
-    const baseSalary = getSalaryProfile(e.id)?.base_salary ?? 0;
-    return monthlyAttendanceTotals(e.id, month, baseSalary);
-  });
+  const employees = await getDb().prepare(sql).all(...params) as { id: string }[];
+  const totals = await Promise.all(employees.map(async (e) => {
+    const baseSalary = (await getSalaryProfile(e.id))?.base_salary ?? 0;
+    return await monthlyAttendanceTotals(e.id, month, baseSalary);
+  }));
   return json({ month, companyId: company.id, companyName: company.name, projectId: projectId || null, totals });
 }

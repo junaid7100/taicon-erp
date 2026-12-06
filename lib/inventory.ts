@@ -82,11 +82,11 @@ export const ITEM_SELECT = `
   LEFT JOIN master_list_values u ON u.id = i.unit_id
 `;
 
-export function getItem(id: string): InventoryItemRow | undefined {
-  return getDb().prepare(`SELECT ${ITEM_SELECT} WHERE i.id = ?`).get(id) as unknown as InventoryItemRow | undefined;
+export async function getItem(id: string): Promise<InventoryItemRow | undefined> {
+  return await getDb().prepare(`SELECT ${ITEM_SELECT} WHERE i.id = ?`).get(id) as unknown as InventoryItemRow | undefined;
 }
 
-export function listItems(filters: { companyId?: string; categoryId?: string; includeInactive?: boolean } = {}): InventoryItemRow[] {
+export async function listItems(filters: { companyId?: string; categoryId?: string; includeInactive?: boolean } = {}): Promise<InventoryItemRow[]> {
   const db = getDb();
   const where: string[] = [];
   const params: (string | number)[] = [];
@@ -94,7 +94,7 @@ export function listItems(filters: { companyId?: string; categoryId?: string; in
   if (filters.categoryId) { where.push("i.category_id = ?"); params.push(filters.categoryId); }
   if (!filters.includeInactive) where.push("i.is_active = 1");
   const sql = `SELECT ${ITEM_SELECT} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY i.name`;
-  return db.prepare(sql).all(...params) as unknown as InventoryItemRow[];
+  return await db.prepare(sql).all(...params) as unknown as InventoryItemRow[];
 }
 
 export interface ItemVariantRow {
@@ -107,16 +107,16 @@ export interface ItemVariantRow {
   updated_at: string;
 }
 
-export function getVariant(id: string): ItemVariantRow | undefined {
-  return getDb().prepare("SELECT * FROM item_variants WHERE id = ?").get(id) as unknown as ItemVariantRow | undefined;
+export async function getVariant(id: string): Promise<ItemVariantRow | undefined> {
+  return await getDb().prepare("SELECT * FROM item_variants WHERE id = ?").get(id) as unknown as ItemVariantRow | undefined;
 }
 
-export function listVariants(itemId: string, includeInactive = false): ItemVariantRow[] {
+export async function listVariants(itemId: string, includeInactive = false): Promise<ItemVariantRow[]> {
   const db = getDb();
   const sql = includeInactive
     ? "SELECT * FROM item_variants WHERE item_id = ? ORDER BY label"
     : "SELECT * FROM item_variants WHERE item_id = ? AND is_active = 1 ORDER BY label";
-  return db.prepare(sql).all(itemId) as unknown as ItemVariantRow[];
+  return await db.prepare(sql).all(itemId) as unknown as ItemVariantRow[];
 }
 
 // ---------------------------------------------------------------------------
@@ -144,11 +144,11 @@ export const STORE_SELECT = `
   LEFT JOIN projects p ON p.id = s.project_id
 `;
 
-export function getStore(id: string): InventoryStoreRow | undefined {
-  return getDb().prepare(`SELECT ${STORE_SELECT} WHERE s.id = ?`).get(id) as unknown as InventoryStoreRow | undefined;
+export async function getStore(id: string): Promise<InventoryStoreRow | undefined> {
+  return await getDb().prepare(`SELECT ${STORE_SELECT} WHERE s.id = ?`).get(id) as unknown as InventoryStoreRow | undefined;
 }
 
-export function listStores(filters: { companyId?: string; projectId?: string; includeInactive?: boolean } = {}): InventoryStoreRow[] {
+export async function listStores(filters: { companyId?: string; projectId?: string; includeInactive?: boolean } = {}): Promise<InventoryStoreRow[]> {
   const db = getDb();
   const where: string[] = [];
   const params: (string | number)[] = [];
@@ -156,7 +156,7 @@ export function listStores(filters: { companyId?: string; projectId?: string; in
   if (filters.projectId) { where.push("s.project_id = ?"); params.push(filters.projectId); }
   if (!filters.includeInactive) where.push("s.is_active = 1");
   const sql = `SELECT ${STORE_SELECT} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY s.name`;
-  return db.prepare(sql).all(...params) as unknown as InventoryStoreRow[];
+  return await db.prepare(sql).all(...params) as unknown as InventoryStoreRow[];
 }
 
 // ---------------------------------------------------------------------------
@@ -174,25 +174,25 @@ export interface StockBalance {
 
 /** The balance of one stockable unit (store + item + variant) — null
  *  variant means the item with no variant. */
-export function stockBalance(storeId: string, itemId: string, variantId: string | null): StockBalance {
+export async function stockBalance(storeId: string, itemId: string, variantId: string | null): Promise<StockBalance> {
   const db = getDb();
-  const v = (sql: string) =>
+  const v = async (sql: string) =>
     round2(
-      (db.prepare(sql).get(storeId, itemId, variantId) as { total: number }).total
+      ((await db.prepare(sql).get(storeId, itemId, variantId)) as { total: number }).total
     );
-  const received = v(
+  const received = await v(
     "SELECT COALESCE(SUM(quantity), 0) AS total FROM inventory_receipts WHERE store_id = ? AND item_id = ? AND variant_id IS ?"
   );
-  const issued = v(
+  const issued = await v(
     "SELECT COALESCE(SUM(quantity), 0) AS total FROM inventory_issues WHERE store_id = ? AND item_id = ? AND variant_id IS ?"
   );
-  const returnedGood = v(
+  const returnedGood = await v(
     "SELECT COALESCE(SUM(quantity), 0) AS total FROM inventory_returns WHERE store_id = ? AND item_id = ? AND variant_id IS ? AND condition = 'GOOD'"
   );
-  const returnedDamaged = v(
+  const returnedDamaged = await v(
     "SELECT COALESCE(SUM(quantity), 0) AS total FROM inventory_returns WHERE store_id = ? AND item_id = ? AND variant_id IS ? AND condition = 'DAMAGED'"
   );
-  const adjustments = v(
+  const adjustments = await v(
     "SELECT COALESCE(SUM(quantity), 0) AS total FROM inventory_adjustments WHERE store_id = ? AND item_id = ? AND variant_id IS ?"
   );
   return {
@@ -220,9 +220,9 @@ export interface StockRow extends StockBalance {
 
 /** The stock register: one row per store/item/variant that has at least
  *  one transaction, each with its computed balance and low-stock flag. */
-export function stockRegister(filters: { companyId?: string; storeId?: string; itemId?: string; lowStockOnly?: boolean } = {}): StockRow[] {
+export async function stockRegister(filters: { companyId?: string; storeId?: string; itemId?: string; lowStockOnly?: boolean } = {}): Promise<StockRow[]> {
   const db = getDb();
-  const keys = db
+  const keys = await db
     .prepare(
       `SELECT DISTINCT store_id, item_id, variant_id FROM (
          SELECT store_id, item_id, variant_id FROM inventory_receipts
@@ -234,14 +234,14 @@ export function stockRegister(filters: { companyId?: string; storeId?: string; i
     .all() as { store_id: string; item_id: string; variant_id: string | null }[];
   const rows: StockRow[] = [];
   for (const k of keys) {
-    const store = getStore(k.store_id);
-    const item = getItem(k.item_id);
+    const store = await getStore(k.store_id);
+    const item = await getItem(k.item_id);
     if (!store || !item) continue;
     if (filters.companyId && store.company_id !== filters.companyId) continue;
     if (filters.storeId && k.store_id !== filters.storeId) continue;
     if (filters.itemId && k.item_id !== filters.itemId) continue;
-    const variant = k.variant_id ? getVariant(k.variant_id) : undefined;
-    const bal = stockBalance(k.store_id, k.item_id, k.variant_id);
+    const variant = k.variant_id ? await getVariant(k.variant_id) : undefined;
+    const bal = await stockBalance(k.store_id, k.item_id, k.variant_id);
     const low = bal.balance <= item.min_stock;
     if (filters.lowStockOnly && !low) continue;
     rows.push({
@@ -303,11 +303,11 @@ export const RECEIPT_SELECT = `
   LEFT JOIN expenses e ON e.id = r.expense_id
 `;
 
-export function getReceipt(id: string): InventoryReceiptRow | undefined {
-  return getDb().prepare(`SELECT ${RECEIPT_SELECT} WHERE r.id = ?`).get(id) as unknown as InventoryReceiptRow | undefined;
+export async function getReceipt(id: string): Promise<InventoryReceiptRow | undefined> {
+  return await getDb().prepare(`SELECT ${RECEIPT_SELECT} WHERE r.id = ?`).get(id) as unknown as InventoryReceiptRow | undefined;
 }
 
-export function listReceipts(filters: { companyId?: string; storeId?: string; itemId?: string; month?: string } = {}): InventoryReceiptRow[] {
+export async function listReceipts(filters: { companyId?: string; storeId?: string; itemId?: string; month?: string } = {}): Promise<InventoryReceiptRow[]> {
   const db = getDb();
   const where: string[] = [];
   const params: (string | number)[] = [];
@@ -320,7 +320,7 @@ export function listReceipts(filters: { companyId?: string; storeId?: string; it
     params.push(start, end);
   }
   const sql = `SELECT ${RECEIPT_SELECT} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY r.receipt_date DESC, r.created_at DESC`;
-  return db.prepare(sql).all(...params) as unknown as InventoryReceiptRow[];
+  return await db.prepare(sql).all(...params) as unknown as InventoryReceiptRow[];
 }
 
 export interface ReceiptInput {
@@ -340,17 +340,17 @@ export interface ReceiptInput {
 
 /** Validate a receipt (including the expense it will create). Returns an
  *  error message, or null when the input is valid. */
-export function validateReceiptInput(input: ReceiptInput): string | null {
+export async function validateReceiptInput(input: ReceiptInput): Promise<string | null> {
   const db = getDb();
-  const store = getStore(input.storeId);
+  const store = await getStore(input.storeId);
   if (!store) return "Store not found";
   if (!store.is_active) return "Store is deactivated";
-  const item = getItem(input.itemId);
+  const item = await getItem(input.itemId);
   if (!item) return "Item not found";
   if (!item.is_active) return "Item is deactivated";
   if (item.company_id !== store.company_id) return "The item belongs to a different company than the store";
   if (input.variantId) {
-    const variant = getVariant(input.variantId);
+    const variant = await getVariant(input.variantId);
     if (!variant) return "Variant not found";
     if (variant.item_id !== input.itemId) return "The variant belongs to a different item";
     if (!variant.is_active) return "Variant is deactivated";
@@ -362,8 +362,8 @@ export function validateReceiptInput(input: ReceiptInput): string | null {
   if (input.taxType === "VAT" && input.vatRate !== undefined && input.vatRate !== null && (!Number.isFinite(input.vatRate) || input.vatRate <= 0)) {
     return "vatRate must be more than 0 for a VAT purchase";
   }
-  if (!validMasterValue(input.expenseCategoryId, "EXPENSE_CATEGORY")) return "Expense category must be an active expense category";
-  if (!validMasterValue(input.paymentMethodId, "PAYMENT_METHOD")) return "Payment method must be an active payment method";
+  if (!await validMasterValue(input.expenseCategoryId, "EXPENSE_CATEGORY")) return "Expense category must be an active expense category";
+  if (!await validMasterValue(input.paymentMethodId, "PAYMENT_METHOD")) return "Payment method must be an active payment method";
   return null;
 }
 
@@ -373,14 +373,14 @@ export function validateReceiptInput(input: ReceiptInput): string | null {
  *  The expense is a project expense when the store is project-scoped,
  *  company level otherwise; its invoice number is the receipt reference
  *  and its notes name the receipt, so the two rows trace to each other. */
-export function insertReceipt(input: ReceiptInput, createdById: string | null): { receipt: InventoryReceiptRow; expense: ExpenseRow } {
+export async function insertReceipt(input: ReceiptInput, createdById: string | null): Promise<{ receipt: InventoryReceiptRow; expense: ExpenseRow }> {
   const db = getDb();
-  const store = getStore(input.storeId)!;
-  const item = getItem(input.itemId)!;
-  const variant = input.variantId ? getVariant(input.variantId) : undefined;
+  const store = (await getStore(input.storeId))!;
+  const item = (await getItem(input.itemId))!;
+  const variant = input.variantId ? await getVariant(input.variantId) : undefined;
   const totalCost = round2(input.quantity * input.unitCost);
   const itemLabel = variant ? `${item.name} (${variant.label})` : item.name;
-  const expense = insertExpense(
+  const expense = await insertExpense(
     {
       companyId: store.company_id,
       projectId: store.project_id,
@@ -393,7 +393,7 @@ export function insertReceipt(input: ReceiptInput, createdById: string | null): 
       vatRate: input.vatRate ?? null,
       paymentMethodId: input.paymentMethodId,
       pettyCashAllocationId: null,
-      party: masterValueLabel(input.expenseCategoryId) ? `${itemLabel} supplier` : null,
+      party: await masterValueLabel(input.expenseCategoryId) ? `${itemLabel} supplier` : null,
       invoiceNo: input.reference?.trim() || null,
       notes: `Inventory purchase — ${itemLabel} × ${input.quantity} received into ${store.name}`,
       receiptFileId: null,
@@ -402,7 +402,7 @@ export function insertReceipt(input: ReceiptInput, createdById: string | null): 
   );
   const now = nowIso();
   const id = cuid();
-  db.prepare(
+  await db.prepare(
     `INSERT INTO inventory_receipts (id, store_id, item_id, variant_id, receipt_date, quantity, unit_cost, total_cost,
        expense_id, reference, remarks, created_by_id, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -411,7 +411,7 @@ export function insertReceipt(input: ReceiptInput, createdById: string | null): 
     input.quantity, round2(input.unitCost), totalCost, expense.id,
     input.reference?.trim() || null, input.remarks?.trim() || null, createdById, now, now
   );
-  return { receipt: getReceipt(id)!, expense };
+  return { receipt: (await getReceipt(id))!, expense };
 }
 
 // ---------------------------------------------------------------------------
@@ -457,11 +457,11 @@ export const ISSUE_SELECT = `
   LEFT JOIN employee_deductions d ON d.id = iss.deduction_id
 `;
 
-export function getIssue(id: string): InventoryIssueRow | undefined {
-  return getDb().prepare(`SELECT ${ISSUE_SELECT} WHERE iss.id = ?`).get(id) as unknown as InventoryIssueRow | undefined;
+export async function getIssue(id: string): Promise<InventoryIssueRow | undefined> {
+  return await getDb().prepare(`SELECT ${ISSUE_SELECT} WHERE iss.id = ?`).get(id) as unknown as InventoryIssueRow | undefined;
 }
 
-export function listIssues(filters: { companyId?: string; storeId?: string; itemId?: string; employeeId?: string; month?: string } = {}): InventoryIssueRow[] {
+export async function listIssues(filters: { companyId?: string; storeId?: string; itemId?: string; employeeId?: string; month?: string } = {}): Promise<InventoryIssueRow[]> {
   const db = getDb();
   const where: string[] = [];
   const params: (string | number)[] = [];
@@ -475,17 +475,17 @@ export function listIssues(filters: { companyId?: string; storeId?: string; item
     params.push(start, end);
   }
   const sql = `SELECT ${ISSUE_SELECT} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY iss.issue_date DESC, iss.created_at DESC`;
-  return db.prepare(sql).all(...params) as unknown as InventoryIssueRow[];
+  return await db.prepare(sql).all(...params) as unknown as InventoryIssueRow[];
 }
 
 /** The employee's most recent prior issue of an item (any variant of the
  *  same item — the interval is per item, spec §12). */
-export function lastIssueFor(employeeId: string, itemId: string, beforeDate?: string): { issue_date: string; quantity: number } | undefined {
+export async function lastIssueFor(employeeId: string, itemId: string, beforeDate?: string): Promise<{ issue_date: string; quantity: number } | undefined> {
   const db = getDb();
   const row = (
     beforeDate
-      ? db.prepare("SELECT issue_date, quantity FROM inventory_issues WHERE employee_id = ? AND item_id = ? AND issue_date < ? ORDER BY issue_date DESC LIMIT 1").get(employeeId, itemId, beforeDate)
-      : db.prepare("SELECT issue_date, quantity FROM inventory_issues WHERE employee_id = ? AND item_id = ? ORDER BY issue_date DESC LIMIT 1").get(employeeId, itemId)
+      ? await db.prepare("SELECT issue_date, quantity FROM inventory_issues WHERE employee_id = ? AND item_id = ? AND issue_date < ? ORDER BY issue_date DESC LIMIT 1").get(employeeId, itemId, beforeDate)
+      : await db.prepare("SELECT issue_date, quantity FROM inventory_issues WHERE employee_id = ? AND item_id = ? ORDER BY issue_date DESC LIMIT 1").get(employeeId, itemId)
   ) as { issue_date: string; quantity: number } | undefined;
   return row;
 }
@@ -501,11 +501,11 @@ export interface EarlyIssueCheck {
 /** Early-issue detection (spec §12): an issue is early when the employee's
  *  last issue of the same item is less than the item's re-issue interval
  *  ago. No interval configured, or no prior issue, means never early. */
-export function checkEarlyIssue(employeeId: string, itemId: string, issueDate: string): EarlyIssueCheck {
-  const item = getItem(itemId);
+export async function checkEarlyIssue(employeeId: string, itemId: string, issueDate: string): Promise<EarlyIssueCheck> {
+  const item = await getItem(itemId);
   const interval = item?.reissue_interval_days ?? null;
   if (!interval) return { early: false, intervalDays: null, lastIssueDate: null, daysSinceLastIssue: null, earliestNextDate: null };
-  const last = lastIssueFor(employeeId, itemId, issueDate);
+  const last = await lastIssueFor(employeeId, itemId, issueDate);
   if (!last) return { early: false, intervalDays: interval, lastIssueDate: null, daysSinceLastIssue: null, earliestNextDate: null };
   const daysSince = Math.floor((new Date(issueDate).getTime() - new Date(last.issue_date).getTime()) / 86400000);
   if (daysSince >= interval) {
@@ -539,19 +539,19 @@ export interface IssueInput {
  *  The stock-availability block and the early-issue approval requirement
  *  are checked by the caller (they need the live balance / check result),
  *  so this function only validates the fields and references. */
-export function validateIssueInput(input: IssueInput): string | null {
+export async function validateIssueInput(input: IssueInput): Promise<string | null> {
   const db = getDb();
-  const emp = db.prepare("SELECT id FROM employees WHERE id = ?").get(input.employeeId) as { id: string } | undefined;
+  const emp = await db.prepare("SELECT id FROM employees WHERE id = ?").get(input.employeeId) as { id: string } | undefined;
   if (!emp) return "Employee not found";
-  const store = getStore(input.storeId);
+  const store = await getStore(input.storeId);
   if (!store) return "Store not found";
   if (!store.is_active) return "Store is deactivated";
-  const item = getItem(input.itemId);
+  const item = await getItem(input.itemId);
   if (!item) return "Item not found";
   if (!item.is_active) return "Item is deactivated";
   if (item.company_id !== store.company_id) return "The item belongs to a different company than the store";
   if (input.variantId) {
-    const variant = getVariant(input.variantId);
+    const variant = await getVariant(input.variantId);
     if (!variant) return "Variant not found";
     if (variant.item_id !== input.itemId) return "The variant belongs to a different item";
     if (!variant.is_active) return "Variant is deactivated";
@@ -561,7 +561,7 @@ export function validateIssueInput(input: IssueInput): string | null {
   if (input.deductionAmount !== undefined && input.deductionAmount !== null && (!Number.isFinite(input.deductionAmount) || input.deductionAmount <= 0)) {
     return "deductionAmount must be more than 0";
   }
-  if (input.deductionTypeId && !validMasterValue(input.deductionTypeId, "DEDUCTION_TYPE")) {
+  if (input.deductionTypeId && !await validMasterValue(input.deductionTypeId, "DEDUCTION_TYPE")) {
     return "Deduction type must be an active deduction type";
   }
   return null;
@@ -570,8 +570,8 @@ export function validateIssueInput(input: IssueInput): string | null {
 /** The default deduction type for an early issue — the seeded
  *  "Early Uniform / PPE Issue" type (spec §12: the early issue can be
  *  linked to a payroll deduction). */
-export function defaultEarlyIssueDeductionTypeId(): string | null {
-  const row = getDb()
+export async function defaultEarlyIssueDeductionTypeId(): Promise<string | null> {
+  const row = await getDb()
     .prepare("SELECT id FROM master_list_values WHERE type = 'DEDUCTION_TYPE' AND label = 'Early Uniform / PPE Issue' AND is_active = 1")
     .get() as { id: string } | undefined;
   return row?.id ?? null;
@@ -583,16 +583,16 @@ export function defaultEarlyIssueDeductionTypeId(): string | null {
  *  Chunk 2 employee_deductions row is created and linked (deduction_id);
  *  the deduction is dated the issue date and applies to that month's
  *  payroll run, exactly like a Finance-recorded deduction. */
-export function insertIssue(input: IssueInput, early: EarlyIssueCheck, createdById: string | null): InventoryIssueRow {
+export async function insertIssue(input: IssueInput, early: EarlyIssueCheck, createdById: string | null): Promise<InventoryIssueRow> {
   const db = getDb();
   const now = nowIso();
   const id = cuid();
   let deductionId: string | null = null;
   if (input.deductionAmount) {
-    const typeId = input.deductionTypeId ?? defaultEarlyIssueDeductionTypeId();
+    const typeId = input.deductionTypeId ?? await defaultEarlyIssueDeductionTypeId();
     deductionId = cuid();
-    const item = getItem(input.itemId)!;
-    db.prepare(
+    const item = (await getItem(input.itemId))!;
+    await db.prepare(
       `INSERT INTO employee_deductions (id, employee_id, deduction_type_id, deduction_date, amount, reason, reference, applied_in_run_id, created_by_id, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`
     ).run(
@@ -601,7 +601,7 @@ export function insertIssue(input: IssueInput, early: EarlyIssueCheck, createdBy
       `INV-ISSUE-${id.slice(-6).toUpperCase()}`, createdById, now, now
     );
   }
-  db.prepare(
+  await db.prepare(
     `INSERT INTO inventory_issues (id, employee_id, store_id, item_id, variant_id, issue_date, quantity, remarks,
        early_issue, approved_by_id, approved_at, approval_note, deduction_id, created_by_id, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -614,7 +614,7 @@ export function insertIssue(input: IssueInput, early: EarlyIssueCheck, createdBy
     early.early && input.approved ? (input.approvalNote?.trim() || null) : null,
     deductionId, createdById, now, now
   );
-  return getIssue(id)!;
+  return (await getIssue(id))!;
 }
 
 // ---------------------------------------------------------------------------
@@ -651,11 +651,11 @@ export const RETURN_SELECT = `
   LEFT JOIN item_variants v ON v.id = ret.variant_id
 `;
 
-export function getReturn(id: string): InventoryReturnRow | undefined {
-  return getDb().prepare(`SELECT ${RETURN_SELECT} WHERE ret.id = ?`).get(id) as unknown as InventoryReturnRow | undefined;
+export async function getReturn(id: string): Promise<InventoryReturnRow | undefined> {
+  return await getDb().prepare(`SELECT ${RETURN_SELECT} WHERE ret.id = ?`).get(id) as unknown as InventoryReturnRow | undefined;
 }
 
-export function listReturns(filters: { companyId?: string; storeId?: string; itemId?: string; employeeId?: string; condition?: string; month?: string } = {}): InventoryReturnRow[] {
+export async function listReturns(filters: { companyId?: string; storeId?: string; itemId?: string; employeeId?: string; condition?: string; month?: string } = {}): Promise<InventoryReturnRow[]> {
   const db = getDb();
   const where: string[] = [];
   const params: (string | number)[] = [];
@@ -670,7 +670,7 @@ export function listReturns(filters: { companyId?: string; storeId?: string; ite
     params.push(start, end);
   }
   const sql = `SELECT ${RETURN_SELECT} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY ret.return_date DESC, ret.created_at DESC`;
-  return db.prepare(sql).all(...params) as unknown as InventoryReturnRow[];
+  return await db.prepare(sql).all(...params) as unknown as InventoryReturnRow[];
 }
 
 export interface ReturnInput {
@@ -684,19 +684,19 @@ export interface ReturnInput {
   remarks?: string | null;
 }
 
-export function validateReturnInput(input: ReturnInput): string | null {
+export async function validateReturnInput(input: ReturnInput): Promise<string | null> {
   const db = getDb();
-  const emp = db.prepare("SELECT id FROM employees WHERE id = ?").get(input.employeeId) as { id: string } | undefined;
+  const emp = await db.prepare("SELECT id FROM employees WHERE id = ?").get(input.employeeId) as { id: string } | undefined;
   if (!emp) return "Employee not found";
-  const store = getStore(input.storeId);
+  const store = await getStore(input.storeId);
   if (!store) return "Store not found";
   if (!store.is_active) return "Store is deactivated";
-  const item = getItem(input.itemId);
+  const item = await getItem(input.itemId);
   if (!item) return "Item not found";
   if (!item.is_active) return "Item is deactivated";
   if (item.company_id !== store.company_id) return "The item belongs to a different company than the store";
   if (input.variantId) {
-    const variant = getVariant(input.variantId);
+    const variant = await getVariant(input.variantId);
     if (!variant) return "Variant not found";
     if (variant.item_id !== input.itemId) return "The variant belongs to a different item";
     if (!variant.is_active) return "Variant is deactivated";
@@ -707,18 +707,18 @@ export function validateReturnInput(input: ReturnInput): string | null {
   return null;
 }
 
-export function insertReturn(input: ReturnInput, createdById: string | null): InventoryReturnRow {
+export async function insertReturn(input: ReturnInput, createdById: string | null): Promise<InventoryReturnRow> {
   const db = getDb();
   const now = nowIso();
   const id = cuid();
-  db.prepare(
+  await db.prepare(
     `INSERT INTO inventory_returns (id, employee_id, store_id, item_id, variant_id, return_date, quantity, condition, remarks, created_by_id, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     id, input.employeeId, input.storeId, input.itemId, input.variantId || null, input.returnDate,
     input.quantity, input.condition, input.remarks?.trim() || null, createdById, now, now
   );
-  return getReturn(id)!;
+  return (await getReturn(id))!;
 }
 
 // ---------------------------------------------------------------------------
@@ -744,9 +744,9 @@ export interface HoldingRow {
 /** Employee holdings: one row per employee/item/variant with any issue.
  *  Held = Issued − Returned (all returns — a Damaged return also leaves
  *  the employee's hands, it just does not go back into stock). */
-export function employeeHoldings(filters: { employeeId?: string; itemId?: string } = {}): HoldingRow[] {
+export async function employeeHoldings(filters: { employeeId?: string; itemId?: string } = {}): Promise<HoldingRow[]> {
   const db = getDb();
-  const keys = db
+  const keys = await db
     .prepare(
       `SELECT DISTINCT employee_id, item_id, variant_id FROM (
          SELECT employee_id, item_id, variant_id FROM inventory_issues
@@ -758,18 +758,18 @@ export function employeeHoldings(filters: { employeeId?: string; itemId?: string
   for (const k of keys) {
     if (filters.employeeId && k.employee_id !== filters.employeeId) continue;
     if (filters.itemId && k.item_id !== filters.itemId) continue;
-    const emp = db.prepare("SELECT full_name, employee_code FROM employees WHERE id = ?").get(k.employee_id) as { full_name: string; employee_code: string } | undefined;
-    const item = getItem(k.item_id);
+    const emp = await db.prepare("SELECT full_name, employee_code FROM employees WHERE id = ?").get(k.employee_id) as { full_name: string; employee_code: string } | undefined;
+    const item = await getItem(k.item_id);
     if (!emp || !item) continue;
-    const variant = k.variant_id ? getVariant(k.variant_id) : undefined;
+    const variant = k.variant_id ? await getVariant(k.variant_id) : undefined;
     const issued = round2(
-      (db.prepare("SELECT COALESCE(SUM(quantity), 0) AS total FROM inventory_issues WHERE employee_id = ? AND item_id = ? AND variant_id IS ?").get(k.employee_id, k.item_id, k.variant_id) as { total: number }).total
+      ((await db.prepare("SELECT COALESCE(SUM(quantity), 0) AS total FROM inventory_issues WHERE employee_id = ? AND item_id = ? AND variant_id IS ?").get(k.employee_id, k.item_id, k.variant_id)) as { total: number }).total
     );
     const returnedGood = round2(
-      (db.prepare("SELECT COALESCE(SUM(quantity), 0) AS total FROM inventory_returns WHERE employee_id = ? AND item_id = ? AND variant_id IS ? AND condition = 'GOOD'").get(k.employee_id, k.item_id, k.variant_id) as { total: number }).total
+      ((await db.prepare("SELECT COALESCE(SUM(quantity), 0) AS total FROM inventory_returns WHERE employee_id = ? AND item_id = ? AND variant_id IS ? AND condition = 'GOOD'").get(k.employee_id, k.item_id, k.variant_id)) as { total: number }).total
     );
     const returnedDamaged = round2(
-      (db.prepare("SELECT COALESCE(SUM(quantity), 0) AS total FROM inventory_returns WHERE employee_id = ? AND item_id = ? AND variant_id IS ? AND condition = 'DAMAGED'").get(k.employee_id, k.item_id, k.variant_id) as { total: number }).total
+      ((await db.prepare("SELECT COALESCE(SUM(quantity), 0) AS total FROM inventory_returns WHERE employee_id = ? AND item_id = ? AND variant_id IS ? AND condition = 'DAMAGED'").get(k.employee_id, k.item_id, k.variant_id)) as { total: number }).total
     );
     rows.push({
       employee_id: k.employee_id,
@@ -797,8 +797,8 @@ export function employeeHoldings(filters: { employeeId?: string; itemId?: string
 
 /** What one employee currently holds of one item/variant — the guard a
  *  return is checked against (a return may not exceed the holding). */
-export function holdingFor(employeeId: string, itemId: string, variantId: string | null): number {
-  const row = employeeHoldings({ employeeId, itemId }).find((h) => h.variant_id === variantId);
+export async function holdingFor(employeeId: string, itemId: string, variantId: string | null): Promise<number> {
+  const row = (await employeeHoldings({ employeeId, itemId })).find((h) => h.variant_id === variantId);
   return row?.held ?? 0;
 }
 
@@ -833,11 +833,11 @@ export const ADJUSTMENT_SELECT = `
   LEFT JOIN users u ON u.id = a.created_by_id
 `;
 
-export function getAdjustment(id: string): InventoryAdjustmentRow | undefined {
-  return getDb().prepare(`SELECT ${ADJUSTMENT_SELECT} WHERE a.id = ?`).get(id) as unknown as InventoryAdjustmentRow | undefined;
+export async function getAdjustment(id: string): Promise<InventoryAdjustmentRow | undefined> {
+  return await getDb().prepare(`SELECT ${ADJUSTMENT_SELECT} WHERE a.id = ?`).get(id) as unknown as InventoryAdjustmentRow | undefined;
 }
 
-export function listAdjustments(filters: { companyId?: string; storeId?: string; itemId?: string; month?: string } = {}): InventoryAdjustmentRow[] {
+export async function listAdjustments(filters: { companyId?: string; storeId?: string; itemId?: string; month?: string } = {}): Promise<InventoryAdjustmentRow[]> {
   const db = getDb();
   const where: string[] = [];
   const params: (string | number)[] = [];
@@ -850,7 +850,7 @@ export function listAdjustments(filters: { companyId?: string; storeId?: string;
     params.push(start, end);
   }
   const sql = `SELECT ${ADJUSTMENT_SELECT} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY a.adjustment_date DESC, a.created_at DESC`;
-  return db.prepare(sql).all(...params) as unknown as InventoryAdjustmentRow[];
+  return await db.prepare(sql).all(...params) as unknown as InventoryAdjustmentRow[];
 }
 
 export interface AdjustmentInput {
@@ -862,16 +862,16 @@ export interface AdjustmentInput {
   reason: string;
 }
 
-export function validateAdjustmentInput(input: AdjustmentInput): string | null {
-  const store = getStore(input.storeId);
+export async function validateAdjustmentInput(input: AdjustmentInput): Promise<string | null> {
+  const store = await getStore(input.storeId);
   if (!store) return "Store not found";
   if (!store.is_active) return "Store is deactivated";
-  const item = getItem(input.itemId);
+  const item = await getItem(input.itemId);
   if (!item) return "Item not found";
   if (!item.is_active) return "Item is deactivated";
   if (item.company_id !== store.company_id) return "The item belongs to a different company than the store";
   if (input.variantId) {
-    const variant = getVariant(input.variantId);
+    const variant = await getVariant(input.variantId);
     if (!variant) return "Variant not found";
     if (variant.item_id !== input.itemId) return "The variant belongs to a different item";
     if (!variant.is_active) return "Variant is deactivated";
@@ -882,25 +882,25 @@ export function validateAdjustmentInput(input: AdjustmentInput): string | null {
   return null;
 }
 
-export function insertAdjustment(input: AdjustmentInput, createdById: string | null): InventoryAdjustmentRow {
+export async function insertAdjustment(input: AdjustmentInput, createdById: string | null): Promise<InventoryAdjustmentRow> {
   const db = getDb();
   const now = nowIso();
   const id = cuid();
-  db.prepare(
+  await db.prepare(
     `INSERT INTO inventory_adjustments (id, store_id, item_id, variant_id, adjustment_date, quantity, reason, created_by_id, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     id, input.storeId, input.itemId, input.variantId || null, input.adjustmentDate,
     input.quantity, String(input.reason).trim(), createdById, now, now
   );
-  return getAdjustment(id)!;
+  return (await getAdjustment(id))!;
 }
 
 // ---------------------------------------------------------------------------
 // Monthly view
 // ---------------------------------------------------------------------------
 
-export function monthlyInventory(month: string, filters: { companyId?: string; storeId?: string } = {}): {
+export async function monthlyInventory(month: string, filters: { companyId?: string; storeId?: string } = {}): Promise<{
   month: string;
   label: string;
   receipts: number;
@@ -914,11 +914,11 @@ export function monthlyInventory(month: string, filters: { companyId?: string; s
   adjustments: number;
   adjustmentQuantity: number;
   byDay: { date: string; received: number; issued: number; returnedGood: number; returnedDamaged: number; adjustments: number; receiptCost: number }[];
-} {
-  const receipts = listReceipts({ ...filters, month });
-  const issues = listIssues({ ...filters, month });
-  const returns = listReturns({ ...filters, month });
-  const adjustments = listAdjustments({ ...filters, month });
+}> {
+  const receipts = await listReceipts({ ...filters, month });
+  const issues = await listIssues({ ...filters, month });
+  const returns = await listReturns({ ...filters, month });
+  const adjustments = await listAdjustments({ ...filters, month });
   const byDayMap = new Map<string, { received: number; issued: number; returnedGood: number; returnedDamaged: number; adjustments: number; receiptCost: number }>();
   const bump = (date: string, field: "received" | "issued" | "returnedGood" | "returnedDamaged" | "adjustments" | "receiptCost", n: number) => {
     const d = byDayMap.get(date) ?? { received: 0, issued: 0, returnedGood: 0, returnedDamaged: 0, adjustments: 0, receiptCost: 0 };

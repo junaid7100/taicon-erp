@@ -10,7 +10,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const auth = await requireRoles([...READ]);
   if ("response" in auth) return auth.response;
   const { id } = await params;
-  const store = getStore(id);
+  const store = await getStore(id);
   if (!store) return error("Store not found", 404);
   return json({ store });
 }
@@ -19,7 +19,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const auth = await requireRoles([...WRITE]);
   if ("response" in auth) return auth.response;
   const { id } = await params;
-  const store = getStore(id);
+  const store = await getStore(id);
   if (!store) return error("Store not found", 404);
   const body = await req.json().catch(() => ({}));
   const sets: string[] = [];
@@ -36,7 +36,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (body.projectId !== undefined) {
     const projectId = body.projectId ? String(body.projectId) : null;
     if (projectId) {
-      const proj = getDb().prepare("SELECT id FROM projects WHERE id = ? AND company_id = ?").get(projectId, store.company_id) as { id: string } | undefined;
+      const proj = await getDb().prepare("SELECT id FROM projects WHERE id = ? AND company_id = ?").get(projectId, store.company_id) as { id: string } | undefined;
       if (!proj) return error("Project not found in this company", 400);
     }
     sets.push("project_id = ?"); values.push(projectId); oldValues.projectId = store.project_id;
@@ -47,11 +47,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (sets.length === 0) return error("Nothing to update", 400);
   sets.push("updated_at = ?");
   values.push(nowIso(), id);
-  getDb().prepare(`UPDATE inventory_stores SET ${sets.join(", ")} WHERE id = ?`).run(...values);
-  writeAudit({
+  await getDb().prepare(`UPDATE inventory_stores SET ${sets.join(", ")} WHERE id = ?`).run(...values);
+  await writeAudit({
     actor: auth.user, action: "UPDATE", recordType: "InventoryStore", recordId: id,
     summary: `Updated store ${store.name}`,
     oldValue: oldValues, newValue: body,
   });
-  return json({ store: getStore(id) });
+  return json({ store: await getStore(id) });
 }

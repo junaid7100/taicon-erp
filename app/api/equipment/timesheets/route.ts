@@ -18,16 +18,16 @@ export async function GET(req: Request) {
   const q = new URL(req.url).searchParams;
   const month = q.get("month") || new Date().toISOString().slice(0, 7);
   if (!isValidMonth(month)) return error("month must be YYYY-MM", 400);
-  const equipment = listEquipment({
+  const equipment = await listEquipment({
     companyId: q.get("companyId") || undefined,
     vendorId: q.get("vendorId") || undefined,
     ownership: q.get("ownership") || undefined,
   });
-  const timesheets = equipment.map((e) => {
-    const t = computeTimesheet(e.id, month);
-    const snapshot = getTimesheetSnapshotFor(e.id, month);
+  const timesheets = await Promise.all(equipment.map(async (e) => {
+    const t = await computeTimesheet(e.id, month);
+    const snapshot = await getTimesheetSnapshotFor(e.id, month);
     return { ...t, generatedAt: snapshot ? snapshot.updated_at : null };
-  });
+  }));
   const totals = {
     equipment: timesheets.length,
     usedDays: timesheets.reduce((s, t) => s + t.usedDays, 0),
@@ -49,8 +49,8 @@ export async function POST(req: Request) {
   if (!equipmentId) return error("equipmentId is required", 400);
   if (!isValidMonth(month)) return error("month must be YYYY-MM", 400);
   try {
-    const snapshot = generateTimesheet(equipmentId, month, auth.user.id);
-    writeAudit({
+    const snapshot = await generateTimesheet(equipmentId, month, auth.user.id);
+    await writeAudit({
       actor: auth.user, action: "CREATE", recordType: "EquipmentTimesheet", recordId: snapshot.id,
       summary: `Generated timesheet for ${snapshot.equipmentCode ?? equipmentId} — ${monthLabel(month)}: ${snapshot.usedDays} used days, base SAR ${snapshot.baseAmount}${snapshot.idleExpense > 0 ? `, idle expense SAR ${snapshot.idleExpense}` : ""}`,
       newValue: { month, usedDays: snapshot.usedDays, baseAmount: snapshot.baseAmount, totalAmount: snapshot.totalAmount },

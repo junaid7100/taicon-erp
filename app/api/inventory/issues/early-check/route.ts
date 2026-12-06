@@ -17,7 +17,7 @@ export async function GET(req: Request) {
   const date = q.get("date") || "";
   if (!employeeId || !itemId) return error("employeeId and itemId are required", 400);
   if (!isValidDate(date)) return error("date must be YYYY-MM-DD", 400);
-  const item = getItem(itemId);
+  const item = await getItem(itemId);
   if (!item) return error("Item not found", 404);
-  return json({ earlyIssue: checkEarlyIssue(employeeId, itemId, date), itemName: item.name });
+  return json({ earlyIssue: await checkEarlyIssue(employeeId, itemId, date), itemName: item.name });
 }

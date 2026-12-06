@@ -15,8 +15,8 @@ import type { TaxType } from "@/lib/finance";
 const READ = ["HR", "FINANCE", "ADMIN", "CHIEF_ADMIN"] as const;
 const WRITE = ["ADMIN", "CHIEF_ADMIN"] as const;
 
-function activeValues(type: string) {
-  return getDb()
+async function activeValues(type: string) {
+  return await getDb()
     .prepare("SELECT id, label FROM master_list_values WHERE type = ? AND is_active = 1 ORDER BY sort_order, label")
     .all(type) as { id: string; label: string }[];
 }
@@ -25,13 +25,13 @@ export async function GET(req: Request) {
   const auth = await requireRoles([...READ]);
   if ("response" in auth) return auth.response;
   const q = new URL(req.url).searchParams;
-  const receipts = listReceipts({
+  const receipts = await listReceipts({
     companyId: q.get("companyId") || undefined,
     storeId: q.get("storeId") || undefined,
     itemId: q.get("itemId") || undefined,
     month: q.get("month") || undefined,
   });
-  const items = listItems({ includeInactive: true }).map((it) => ({ ...it, variants: listVariants(it.id, true) }));
+  const items = await Promise.all((await listItems({ includeInactive: true })).map(async (it) => ({ ...it, variants: await listVariants(it.id, true) })));
   return json({
     receipts,
     totals: {
@@ -39,10 +39,10 @@ export async function GET(req: Request) {
       quantity: receipts.reduce((s, r) => s + r.quantity, 0),
       totalCost: receipts.reduce((s, r) => s + r.total_cost, 0),
     },
-    stores: listStores({ includeInactive: true }),
+    stores: await listStores({ includeInactive: true }),
     items,
-    expenseCategories: activeValues("EXPENSE_CATEGORY"),
-    paymentMethods: activeValues("PAYMENT_METHOD"),
+    expenseCategories: await activeValues("EXPENSE_CATEGORY"),
+    paymentMethods: await activeValues("PAYMENT_METHOD"),
   });
 }
 
@@ -64,15 +64,15 @@ export async function POST(req: Request) {
     reference: body.reference ? String(body.reference) : null,
     remarks: body.remarks ? String(body.remarks) : null,
   };
-  const err = validateReceiptInput(input);
+  const err = await validateReceiptInput(input);
   if (err) return error(err, 400);
-  const { receipt, expense } = insertReceipt(input, auth.user.id);
-  writeAudit({
+  const { receipt, expense } = await insertReceipt(input, auth.user.id);
+  await writeAudit({
     actor: auth.user, action: "CREATE", recordType: "Expense", recordId: expense.id,
     summary: `Recorded expense of SAR ${expense.total_amount} (Inventory purchase — ${receipt.item_name}${receipt.variant_label ? ` (${receipt.variant_label})` : ""} × ${receipt.quantity})`,
     newValue: { totalAmount: expense.total_amount, receiptId: receipt.id },
   });
-  writeAudit({
+  await writeAudit({
     actor: auth.user, action: "CREATE", recordType: "InventoryReceipt", recordId: receipt.id,
     summary: `Received ${receipt.quantity} × ${receipt.item_name}${receipt.variant_label ? ` (${receipt.variant_label})` : ""} into ${receipt.store_name} — SAR ${receipt.total_cost} (expense ${expense.id})`,
     newValue: { quantity: receipt.quantity, unitCost: receipt.unit_cost, totalCost: receipt.total_cost, expenseId: expense.id },

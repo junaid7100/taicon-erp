@@ -117,13 +117,13 @@ export default function MasterDataPage() {
                     <td className="py-2">
                       {editing?.id === v.id ? (
                         <span className="flex gap-2">
-                          <button className="text-sm font-medium text-teal-700" onClick={() => patch(v.id, { label: editLabel, weight: editWeight === "" ? null : Number(editWeight) })}>Save</button>
+                          <button className="text-sm font-medium text-teal-700" onClick={async () => await patch(v.id, { label: editLabel, weight: editWeight === "" ? null : Number(editWeight) })}>Save</button>
                           <button className="text-sm text-slate-500" onClick={() => setEditing(null)}>Cancel</button>
                         </span>
                       ) : (
                         <span className="flex gap-3">
                           <button className="text-sm font-medium text-teal-700" onClick={() => { setEditing(v); setEditLabel(v.label); setEditWeight(v.weight?.toString() ?? ""); }}>Rename</button>
-                          <button className="text-sm text-slate-600" onClick={() => patch(v.id, { isActive: v.is_active ? false : true })}>
+                          <button className="text-sm text-slate-600" onClick={async () => await patch(v.id, { isActive: v.is_active ? false : true })}>
                             {v.is_active ? "Deactivate" : "Reactivate"}
                           </button>
                         </span>

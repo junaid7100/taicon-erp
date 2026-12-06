@@ -16,8 +16,8 @@ import {
 // Base salary is NOT here — it is set by Finance (Chunk 2).
 const WRITE_ROLES = ["HR", "CHIEF_ADMIN"] as const;
 
-function validMasterValue(id: string, type: string): boolean {
-  const row = getDb()
+async function validMasterValue(id: string, type: string): Promise<boolean> {
+  const row = await getDb()
     .prepare("SELECT id FROM master_list_values WHERE id = ? AND type = ? AND is_active = 1")
     .get(id, type) as { id: string } | undefined;
   return !!row;
@@ -38,8 +38,8 @@ export async function GET(req: Request) {
   if (occupationId) { sql += " AND e.occupation_id = ?"; params.push(occupationId); }
   if (companyId) { sql += " AND e.company_id = ?"; params.push(companyId); }
   sql += " ORDER BY e.employee_code";
-  const rows = getDb().prepare(sql).all(...params) as unknown as EmployeeRow[];
-  const employees = rows.map((e) => ({ ...e, missing: missingRequiredDocuments(e).map((m) => m.label) }));
+  const rows = await getDb().prepare(sql).all(...params) as unknown as EmployeeRow[];
+  const employees = await Promise.all(rows.map(async (e) => ({ ...e, missing: (await missingRequiredDocuments(e)).map((m) => m.label) })));
   return json({ employees, statuses: EMPLOYEE_STATUSES });
 }
 
@@ -49,18 +49,18 @@ export async function POST(req: Request) {
   const body = await req.json().catch(() => ({}));
   const fullName = String(body.fullName || "").trim();
   if (!fullName) return error("Full name is required", 400);
-  if (!body.occupationId || !validMasterValue(body.occupationId, "OCCUPATION"))
+  if (!body.occupationId || !await validMasterValue(body.occupationId, "OCCUPATION"))
     return error("Occupation is required and must be an active occupation", 400);
-  const company = getDb().prepare("SELECT id FROM companies WHERE id = ?").get(body.companyId) as { id: string } | undefined;
+  const company = await getDb().prepare("SELECT id FROM companies WHERE id = ?").get(body.companyId) as { id: string } | undefined;
   if (!company) return error("Company is required", 400);
   if (body.projectId) {
-    const project = getDb().prepare("SELECT id FROM projects WHERE id = ? AND company_id = ?").get(body.projectId, body.companyId) as { id: string } | undefined;
+    const project = await getDb().prepare("SELECT id FROM projects WHERE id = ? AND company_id = ?").get(body.projectId, body.companyId) as { id: string } | undefined;
     if (!project) return error("Project must belong to the selected company", 400);
   }
   const status = body.status || "WORKING";
   if (!EMPLOYEE_STATUSES.includes(status)) return error("Unknown status", 400);
   const id = cuid();
-  const code = nextEmployeeCode();
+  const code = await nextEmployeeCode();
   const now = nowIso();
   const fields = {
     id, employee_code: code, full_name: fullName,
@@ -86,10 +86,10 @@ export async function POST(req: Request) {
   };
   const cols = Object.keys(fields).join(", ");
   const placeholders = Object.keys(fields).map(() => "?").join(", ");
-  getDb()
+  await getDb()
     .prepare(`INSERT INTO employees (${cols}, created_at, updated_at) VALUES (${placeholders}, ?, ?)`)
     .run(...Object.values(fields), now, now);
-  writeAudit({ actor: auth.user, action: "CREATE", recordType: "Employee", recordId: id, summary: `Added employee ${code} "${fullName}"`, newValue: { employeeCode: code, fullName, status } });
-  writeEmployeeHistory({ employeeId: id, eventType: "CREATED", summary: `Employee record created (${code})`, actorId: auth.user.id });
-  return json({ employee: getEmployee(id) }, 201);
+  await writeAudit({ actor: auth.user, action: "CREATE", recordType: "Employee", recordId: id, summary: `Added employee ${code} "${fullName}"`, newValue: { employeeCode: code, fullName, status } });
+  await writeEmployeeHistory({ employeeId: id, eventType: "CREATED", summary: `Employee record created (${code})`, actorId: auth.user.id });
+  return json({ employee: await getEmployee(id) }, 201);
 }

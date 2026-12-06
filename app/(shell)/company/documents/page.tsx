@@ -222,7 +222,7 @@ export default function CompanyDocumentsPage() {
                       ) : (
                         <span className="flex gap-2">
                           <button className={btnSecondary} onClick={() => setEditing({ id: d.id, documentNumber: d.document_number || "", issueDate: d.issue_date || "", expiryDate: d.expiry_date || "" })}>Edit</button>
-                          <button className={btnSecondary} onClick={() => deactivate(d)}>Deactivate</button>
+                          <button className={btnSecondary} onClick={async () => await deactivate(d)}>Deactivate</button>
                         </span>
                       )
                     )}

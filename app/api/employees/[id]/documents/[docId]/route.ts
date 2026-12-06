@@ -11,7 +11,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const auth = await requireRoles([...WRITE_ROLES]);
   if ("response" in auth) return auth.response;
   const { id, docId } = await params;
-  const before = getDocument(docId);
+  const before = await getDocument(docId);
   if (!before || before.employee_id !== id) return error("Document not found", 404);
   const body = await req.json().catch(() => ({}));
   const sets: string[] = [];
@@ -25,7 +25,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const issue = body.issueDate !== undefined ? body.issueDate : before.issue_date;
   const expiry = body.expiryDate !== undefined ? body.expiryDate : before.expiry_date;
   if (issue && expiry && issue > expiry) return error("Issue date must be before the expiry date", 400);
-  getDb().prepare(`UPDATE employee_documents SET ${sets.join(", ")}, updated_at = ? WHERE id = ?`).run(...values, nowIso(), docId);
-  writeAudit({ actor: auth.user, action: "UPDATE", recordType: "EmployeeDocument", recordId: docId, summary: `Updated ${before.document_type_label} document for ${before.employee_code}`, oldValue: before, newValue: body });
-  return json({ document: getDocument(docId) });
+  await getDb().prepare(`UPDATE employee_documents SET ${sets.join(", ")}, updated_at = ? WHERE id = ?`).run(...values, nowIso(), docId);
+  await writeAudit({ actor: auth.user, action: "UPDATE", recordType: "EmployeeDocument", recordId: docId, summary: `Updated ${before.document_type_label} document for ${before.employee_code}`, oldValue: before, newValue: body });
+  return json({ document: await getDocument(docId) });
 }

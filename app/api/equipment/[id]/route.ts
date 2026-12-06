@@ -35,14 +35,14 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const auth = await requireRoles([...READ_ROLES]);
   if ("response" in auth) return auth.response;
   const { id } = await params;
-  const equipment = getEquipment(id);
+  const equipment = await getEquipment(id);
   if (!equipment) return error("Equipment not found", 404);
   return json({
     equipment,
-    allocations: getAllocations(id),
-    documents: getEquipmentDocuments(id),
-    types: getDb().prepare("SELECT * FROM master_list_values WHERE type='EQUIPMENT_TYPE' AND is_active=1 ORDER BY sort_order, label").all(),
-    vendors: getDb().prepare("SELECT * FROM vendors WHERE is_active=1 ORDER BY name").all(),
+    allocations: await getAllocations(id),
+    documents: await getEquipmentDocuments(id),
+    types: await getDb().prepare("SELECT * FROM master_list_values WHERE type='EQUIPMENT_TYPE' AND is_active=1 ORDER BY sort_order, label").all(),
+    vendors: await getDb().prepare("SELECT * FROM vendors WHERE is_active=1 ORDER BY name").all(),
   });
 }
 
@@ -51,7 +51,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if ("response" in auth) return auth.response;
   const { id } = await params;
   const body = await req.json().catch(() => ({}));
-  const eq = getEquipment(id);
+  const eq = await getEquipment(id);
   if (!eq) return error("Equipment not found", 404);
   const role = auth.user.role;
   const wantsOp = (OPERATIONAL_FIELDS as readonly string[]).some((f) => body[f] !== undefined);
@@ -76,7 +76,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     newValues[field] = value;
   };
   if (body.typeId !== undefined) {
-    if (!validMasterValue(String(body.typeId), "EQUIPMENT_TYPE")) return error("Unknown equipment type", 400);
+    if (!await validMasterValue(String(body.typeId), "EQUIPMENT_TYPE")) return error("Unknown equipment type", 400);
     push("typeId", "type_id", String(body.typeId));
   }
   if (body.ownership !== undefined) {
@@ -88,7 +88,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const ownership = body.ownership !== undefined ? String(body.ownership) : eq.ownership;
     if (ownership === "RENTAL") {
       if (!vendorId) return error("A rental equipment needs a vendor (owner)", 400);
-      const vendor = db.prepare("SELECT id FROM vendors WHERE id = ? AND company_id = ?").get(vendorId, eq.company_id) as { id: string } | undefined;
+      const vendor = await db.prepare("SELECT id FROM vendors WHERE id = ? AND company_id = ?").get(vendorId, eq.company_id) as { id: string } | undefined;
       if (!vendor) return error("Vendor not found in this company", 400);
     } else if (vendorId) {
       return error("Company-owned equipment has no vendor — the owner is the company", 400);
@@ -128,11 +128,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     return error("Company-owned equipment needs an internal monthly cost more than 0 (spec §11)", 400);
   }
   if (sets.length === 0) return error("Nothing to update", 400);
-  db.prepare(`UPDATE equipment SET ${sets.join(", ")}, updated_at = ? WHERE id = ?`).run(...values, nowIso(), id);
-  writeAudit({
+  await db.prepare(`UPDATE equipment SET ${sets.join(", ")}, updated_at = ? WHERE id = ?`).run(...values, nowIso(), id);
+  await writeAudit({
     actor: auth.user, action: "UPDATE", recordType: "Equipment", recordId: id,
     summary: `Updated equipment ${eq.equipment_code}${eq.registration_no ? ` (${eq.registration_no})` : ""}`,
     oldValue: oldValues, newValue: newValues,
   });
-  return json({ equipment: getEquipment(id) });
+  return json({ equipment: await getEquipment(id) });
 }

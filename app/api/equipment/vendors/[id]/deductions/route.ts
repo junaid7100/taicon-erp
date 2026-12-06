@@ -13,16 +13,16 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const auth = await requireRoles([...ROLES]);
   if ("response" in auth) return auth.response;
   const { id } = await params;
-  const vendor = getVendor(id);
+  const vendor = await getVendor(id);
   if (!vendor) return error("Vendor not found", 404);
-  return json({ vendor, deductions: listVendorDeductions(id) });
+  return json({ vendor, deductions: await listVendorDeductions(id) });
 }
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireRoles([...ROLES]);
   if ("response" in auth) return auth.response;
   const { id } = await params;
-  const vendor = getVendor(id);
+  const vendor = await getVendor(id);
   if (!vendor) return error("Vendor not found", 404);
   const body = await req.json().catch(() => ({}));
   const date = String(body.date || "");
@@ -31,12 +31,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!Number.isFinite(amount) || amount <= 0) return error("amount must be more than 0", 400);
   const equipmentId = body.equipmentId ? String(body.equipmentId) : null;
   if (equipmentId) {
-    const eq = getDb().prepare("SELECT id FROM equipment WHERE id = ? AND vendor_id = ?").get(equipmentId, id) as { id: string } | undefined;
+    const eq = await getDb().prepare("SELECT id FROM equipment WHERE id = ? AND vendor_id = ?").get(equipmentId, id) as { id: string } | undefined;
     if (!eq) return error("Equipment not found for this vendor", 400);
   }
   const dedId = cuid();
   const now = nowIso();
-  getDb()
+  await getDb()
     .prepare(
       `INSERT INTO vendor_deductions (id, vendor_id, equipment_id, deduction_date, amount, applied_amount, reason, reference, status, cancel_reason, created_by_id, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, 0, ?, ?, 'RECORDED', NULL, ?, ?, ?)`
@@ -47,10 +47,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       body.reference ? String(body.reference).trim() : null,
       auth.user.id, now, now
     );
-  writeAudit({
+  await writeAudit({
     actor: auth.user, action: "CREATE", recordType: "VendorDeduction", recordId: dedId,
     summary: `Recorded repair deduction of SAR ${amount} against vendor ${vendor.name}${body.reference ? ` (${body.reference})` : ""}`,
     newValue: { amount, date, reason: body.reason ?? null },
   });
-  return json({ deduction: getVendorDeduction(dedId) }, 201);
+  return json({ deduction: await getVendorDeduction(dedId) }, 201);
 }

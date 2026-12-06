@@ -115,11 +115,11 @@ export const EQUIPMENT_SELECT = `
   LEFT JOIN master_list_values t ON t.id = e.type_id
 `;
 
-export function getEquipment(id: string): EquipmentRow | undefined {
-  return getDb().prepare(`SELECT ${EQUIPMENT_SELECT} WHERE e.id = ?`).get(id) as unknown as EquipmentRow | undefined;
+export async function getEquipment(id: string): Promise<EquipmentRow | undefined> {
+  return await getDb().prepare(`SELECT ${EQUIPMENT_SELECT} WHERE e.id = ?`).get(id) as unknown as EquipmentRow | undefined;
 }
 
-export function listEquipment(filters: { companyId?: string; projectId?: string; vendorId?: string; ownership?: string } = {}): EquipmentRow[] {
+export async function listEquipment(filters: { companyId?: string; projectId?: string; vendorId?: string; ownership?: string } = {}): Promise<EquipmentRow[]> {
   const db = getDb();
   const where: string[] = [];
   const params: (string | number | null)[] = [];
@@ -128,12 +128,12 @@ export function listEquipment(filters: { companyId?: string; projectId?: string;
   if (filters.vendorId) { where.push("e.vendor_id = ?"); params.push(filters.vendorId); }
   if (filters.ownership) { where.push("e.ownership = ?"); params.push(filters.ownership); }
   const sql = `SELECT ${EQUIPMENT_SELECT} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY e.equipment_code`;
-  return db.prepare(sql).all(...params) as unknown as EquipmentRow[];
+  return await db.prepare(sql).all(...params) as unknown as EquipmentRow[];
 }
 
 /** Next equipment code (EQ-0001, …) from the highest existing number. */
-export function nextEquipmentCode(): string {
-  const rows = getDb().prepare("SELECT equipment_code FROM equipment").all() as { equipment_code: string }[];
+export async function nextEquipmentCode(): Promise<string> {
+  const rows = await getDb().prepare("SELECT equipment_code FROM equipment").all() as { equipment_code: string }[];
   let max = 0;
   for (const r of rows) {
     const n = Number((r.equipment_code || "").replace(/^EQ-0*/, ""));
@@ -153,8 +153,8 @@ export interface EquipmentAllocationRow {
   created_at: string;
 }
 
-export function getAllocations(equipmentId: string): EquipmentAllocationRow[] {
-  return getDb()
+export async function getAllocations(equipmentId: string): Promise<EquipmentAllocationRow[]> {
+  return await getDb()
     .prepare(
       `SELECT a.*, p.name AS project_name FROM equipment_allocations a
        LEFT JOIN projects p ON p.id = a.project_id
@@ -169,15 +169,15 @@ export function getAllocations(equipmentId: string): EquipmentAllocationRow[] {
  * equipment record itself is never duplicated. The caller writes the
  * audit entry. `fromDate` defaults to today (YYYY-MM-DD).
  */
-export function transferEquipment(equipmentId: string, projectId: string | null, fromDate: string, notes: string | null, actorId: string | null): void {
+export async function transferEquipment(equipmentId: string, projectId: string | null, fromDate: string, notes: string | null, actorId: string | null): Promise<void> {
   const db = getDb();
   const now = nowIso();
-  db.prepare("UPDATE equipment_allocations SET allocated_to = ? WHERE equipment_id = ? AND allocated_to IS NULL").run(fromDate, equipmentId);
-  db.prepare(
+  await db.prepare("UPDATE equipment_allocations SET allocated_to = ? WHERE equipment_id = ? AND allocated_to IS NULL").run(fromDate, equipmentId);
+  await db.prepare(
     `INSERT INTO equipment_allocations (id, equipment_id, project_id, allocated_from, allocated_to, notes, created_by_id, created_at)
      VALUES (?, ?, ?, ?, NULL, ?, ?, ?)`
   ).run(cuid(), equipmentId, projectId, fromDate, notes, actorId, now);
-  db.prepare("UPDATE equipment SET project_id = ?, updated_at = ? WHERE id = ?").run(projectId, now, equipmentId);
+  await db.prepare("UPDATE equipment SET project_id = ?, updated_at = ? WHERE id = ?").run(projectId, now, equipmentId);
 }
 
 export interface EquipmentDocumentRow {
@@ -197,8 +197,8 @@ export interface EquipmentDocumentRow {
   expiry_state: ExpiryState | null;
 }
 
-export function getEquipmentDocuments(equipmentId: string, activeOnly = true): EquipmentDocumentRow[] {
-  const rows = getDb()
+export async function getEquipmentDocuments(equipmentId: string, activeOnly = true): Promise<EquipmentDocumentRow[]> {
+  const rows = await getDb()
     .prepare(
       `SELECT d.*, t.label AS document_type_label FROM equipment_documents d
        LEFT JOIN master_list_values t ON t.id = d.document_type_id
@@ -211,8 +211,8 @@ export function getEquipmentDocuments(equipmentId: string, activeOnly = true): E
 
 /** Compliance summary for the register: active documents + how many are
  *  expiring soon / urgent / expired (30-day engine, spec §5.3). */
-export function equipmentCompliance(equipmentId: string): { documents: EquipmentDocumentRow[]; expiringSoon: number; urgent: number; expired: number } {
-  const documents = getEquipmentDocuments(equipmentId, true);
+export async function equipmentCompliance(equipmentId: string): Promise<{ documents: EquipmentDocumentRow[]; expiringSoon: number; urgent: number; expired: number }> {
+  const documents = await getEquipmentDocuments(equipmentId, true);
   let expiringSoon = 0, urgent = 0, expired = 0;
   for (const d of documents) {
     if (d.expiry_state === "Expiring Soon") expiringSoon += 1;
@@ -258,14 +258,14 @@ function withClass(r: EquipmentAttendanceRow): EquipmentAttendanceRow {
   return r;
 }
 
-export function getEquipmentAttendance(id: string): EquipmentAttendanceRow | undefined {
-  const row = getDb().prepare(`SELECT ${EQUIPMENT_ATTENDANCE_SELECT} WHERE a.id = ?`).get(id) as unknown as EquipmentAttendanceRow | undefined;
+export async function getEquipmentAttendance(id: string): Promise<EquipmentAttendanceRow | undefined> {
+  const row = await getDb().prepare(`SELECT ${EQUIPMENT_ATTENDANCE_SELECT} WHERE a.id = ?`).get(id) as unknown as EquipmentAttendanceRow | undefined;
   return row ? withClass(row) : undefined;
 }
 
 /** Attendance rows for a month (or all time), with the classified day
  *  type — the list the attendance register and the Chunk 8 export share. */
-export function listEquipmentAttendance(filters: { companyId?: string; equipmentId?: string; month?: string } = {}): EquipmentAttendanceRow[] {
+export async function listEquipmentAttendance(filters: { companyId?: string; equipmentId?: string; month?: string } = {}): Promise<EquipmentAttendanceRow[]> {
   const db = getDb();
   const where: string[] = [];
   const params: (string | number)[] = [];
@@ -279,7 +279,7 @@ export function listEquipmentAttendance(filters: { companyId?: string; equipment
   const sql = `SELECT ${EQUIPMENT_ATTENDANCE_SELECT}
     ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
     ORDER BY a.work_date DESC, e.equipment_code`;
-  return (db.prepare(sql).all(...params) as unknown as EquipmentAttendanceRow[]).map(withClass);
+  return ((await db.prepare(sql).all(...params)) as unknown as EquipmentAttendanceRow[]).map(withClass);
 }
 
 export interface MonthlyEquipmentTotals {
@@ -295,9 +295,9 @@ export interface MonthlyEquipmentTotals {
   utilisation: number | null; // Used ÷ (Used + Idle + Down) × 100
 }
 
-export function monthlyEquipmentTotals(equipmentId: string, month: string): MonthlyEquipmentTotals {
+export async function monthlyEquipmentTotals(equipmentId: string, month: string): Promise<MonthlyEquipmentTotals> {
   const { start, end } = monthRange(month);
-  const rows = getDb()
+  const rows = await getDb()
     .prepare(
       `SELECT a.*, s.label AS status_label, s.code AS status_code
        FROM equipment_attendance a
@@ -305,7 +305,7 @@ export function monthlyEquipmentTotals(equipmentId: string, month: string): Mont
        WHERE a.equipment_id = ? AND a.work_date >= ? AND a.work_date <= ?`
     )
     .all(equipmentId, start, end) as unknown as { work_date: string; status_label: string | null; status_code: string | null }[];
-  const eq = getDb().prepare("SELECT equipment_code, registration_no FROM equipment WHERE id = ?").get(equipmentId) as
+  const eq = await getDb().prepare("SELECT equipment_code, registration_no FROM equipment WHERE id = ?").get(equipmentId) as
     | { equipment_code: string; registration_no: string | null }
     | undefined;
   let usedDays = 0, billableDays = 0, idleDays = 0, downDays = 0, offHireDays = 0;
@@ -324,7 +324,7 @@ export function monthlyEquipmentTotals(equipmentId: string, month: string): Mont
   // Idle moves from idle to used. Breakdown/maintenance and off-hire
   // days are left alone, and external days are never billable to TAICON
   // (the income is recorded separately as money-in by Finance).
-  const periods = externalRentalPeriods(equipmentId);
+  const periods = await externalRentalPeriods(equipmentId);
   if (periods.length > 0) {
     const dayClass = new Map<string, StatusClass>();
     for (const r of rows) {
@@ -364,8 +364,8 @@ export interface ExternalRentalPeriod {
  *  recorded for an equipment (Chunk 7, spec §11). Days in a period count
  *  as utilised, not idle — see monthlyEquipmentTotals above. Returns []
  *  when no external rental income has been recorded for the equipment. */
-export function externalRentalPeriods(equipmentId: string): ExternalRentalPeriod[] {
-  return getDb()
+export async function externalRentalPeriods(equipmentId: string): Promise<ExternalRentalPeriod[]> {
+  return await getDb()
     .prepare('SELECT rental_from AS "from", rental_to AS "to" FROM external_rental_income WHERE equipment_id = ? ORDER BY rental_from')
     .all(equipmentId) as unknown as ExternalRentalPeriod[];
 }
@@ -407,10 +407,10 @@ export interface TimesheetComputed {
 /** The live timesheet computation, in one place. Used by the timesheet
  *  list, the monthly view, the vendor account and the export — and by
  *  generateTimesheet() to write the snapshot row. */
-export function computeTimesheet(equipmentId: string, month: string): TimesheetComputed {
-  const eq = getEquipment(equipmentId);
+export async function computeTimesheet(equipmentId: string, month: string): Promise<TimesheetComputed> {
+  const eq = await getEquipment(equipmentId);
   if (!eq) throw new Error(`Equipment not found: ${equipmentId}`);
-  const t = monthlyEquipmentTotals(equipmentId, month);
+  const t = await monthlyEquipmentTotals(equipmentId, month);
   const out: TimesheetComputed = {
     equipmentId,
     equipmentCode: eq.equipment_code,
@@ -466,13 +466,13 @@ export interface TimesheetSnapshotRow extends TimesheetComputed {
 /** Generate (or re-generate) the month-end snapshot for one equipment.
  *  Idempotent: re-generating overwrites the same (equipment, month) row,
  *  so a corrected attendance record is picked up by regenerating. */
-export function generateTimesheet(equipmentId: string, month: string, generatedById: string | null): TimesheetSnapshotRow {
-  const c = computeTimesheet(equipmentId, month);
+export async function generateTimesheet(equipmentId: string, month: string, generatedById: string | null): Promise<TimesheetSnapshotRow> {
+  const c = await computeTimesheet(equipmentId, month);
   const db = getDb();
   const now = nowIso();
-  const existing = db.prepare("SELECT id FROM equipment_timesheets WHERE equipment_id = ? AND month = ?").get(equipmentId, month) as { id: string } | undefined;
+  const existing = await db.prepare("SELECT id FROM equipment_timesheets WHERE equipment_id = ? AND month = ?").get(equipmentId, month) as { id: string } | undefined;
   if (existing) {
-    db.prepare(
+    await db.prepare(
       `UPDATE equipment_timesheets SET used_days=?, idle_days=?, down_days=?, off_hire_days=?, billable_days=?,
        utilisation=?, base_amount=?, vat_rate=?, vat_amount=?, total_amount=?, idle_expense=?, generated_by_id=?, updated_at=?
        WHERE id=?`
@@ -480,10 +480,10 @@ export function generateTimesheet(equipmentId: string, month: string, generatedB
       c.usedDays, c.idleDays, c.downDays, c.offHireDays, c.billableDays, c.utilisation, c.baseAmount,
       c.vatRate, c.vatAmount, c.totalAmount, c.idleExpense, generatedById, now, existing.id
     );
-    return getTimesheetSnapshot(existing.id)!;
+    return (await getTimesheetSnapshot(existing.id))!;
   }
   const id = cuid();
-  db.prepare(
+  await db.prepare(
     `INSERT INTO equipment_timesheets (id, equipment_id, month, used_days, idle_days, down_days, off_hire_days,
        billable_days, utilisation, base_amount, vat_rate, vat_amount, total_amount, idle_expense, generated_by_id, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -491,11 +491,11 @@ export function generateTimesheet(equipmentId: string, month: string, generatedB
     id, equipmentId, month, c.usedDays, c.idleDays, c.downDays, c.offHireDays, c.billableDays,
     c.utilisation, c.baseAmount, c.vatRate, c.vatAmount, c.totalAmount, c.idleExpense, generatedById, now, now
   );
-  return getTimesheetSnapshot(id)!;
+  return (await getTimesheetSnapshot(id))!;
 }
 
-export function getTimesheetSnapshot(id: string): TimesheetSnapshotRow | undefined {
-  const row = getDb()
+export async function getTimesheetSnapshot(id: string): Promise<TimesheetSnapshotRow | undefined> {
+  const row = await getDb()
     .prepare(
       `SELECT t.*, e.equipment_code AS equipment_code, e.registration_no AS registration_no,
        e.ownership AS ownership, e.rate_basis AS rate_basis, e.external_rental AS external_rental
@@ -506,8 +506,8 @@ export function getTimesheetSnapshot(id: string): TimesheetSnapshotRow | undefin
   return snapshotToComputed(row);
 }
 
-export function getTimesheetSnapshotFor(equipmentId: string, month: string): TimesheetSnapshotRow | undefined {
-  const row = getDb()
+export async function getTimesheetSnapshotFor(equipmentId: string, month: string): Promise<TimesheetSnapshotRow | undefined> {
+  const row = await getDb()
     .prepare(
       `SELECT t.*, e.equipment_code AS equipment_code, e.registration_no AS registration_no,
        e.ownership AS ownership, e.rate_basis AS rate_basis, e.external_rental AS external_rental
@@ -572,8 +572,8 @@ export interface VendorRow {
   equipment_count: number;
 }
 
-export function getVendor(id: string): VendorRow | undefined {
-  return getDb()
+export async function getVendor(id: string): Promise<VendorRow | undefined> {
+  return await getDb()
     .prepare(
       `SELECT v.*, c.name AS company_name, (SELECT COUNT(*) FROM equipment e WHERE e.vendor_id = v.id) AS equipment_count
        FROM vendors v LEFT JOIN companies c ON c.id = v.company_id WHERE v.id = ?`
@@ -581,12 +581,12 @@ export function getVendor(id: string): VendorRow | undefined {
     .get(id) as unknown as VendorRow | undefined;
 }
 
-export function listVendors(companyId?: string): VendorRow[] {
+export async function listVendors(companyId?: string): Promise<VendorRow[]> {
   const db = getDb();
   const sql = `SELECT v.*, c.name AS company_name, (SELECT COUNT(*) FROM equipment e WHERE e.vendor_id = v.id) AS equipment_count
     FROM vendors v LEFT JOIN companies c ON c.id = v.company_id
     ${companyId ? "WHERE v.company_id = ?" : ""} ORDER BY v.name`;
-  return (companyId ? db.prepare(sql).all(companyId) : db.prepare(sql).all()) as unknown as VendorRow[];
+  return (companyId ? await db.prepare(sql).all(companyId) : await db.prepare(sql).all()) as unknown as VendorRow[];
 }
 
 export interface VendorDeductionRow {
@@ -615,14 +615,14 @@ export const VENDOR_DEDUCTION_SELECT = `
   LEFT JOIN equipment e ON e.id = d.equipment_id
 `;
 
-export function getVendorDeduction(id: string): VendorDeductionRow | undefined {
-  const row = getDb().prepare(`SELECT ${VENDOR_DEDUCTION_SELECT} WHERE d.id = ?`).get(id) as unknown as VendorDeductionRow | undefined;
+export async function getVendorDeduction(id: string): Promise<VendorDeductionRow | undefined> {
+  const row = await getDb().prepare(`SELECT ${VENDOR_DEDUCTION_SELECT} WHERE d.id = ?`).get(id) as unknown as VendorDeductionRow | undefined;
   if (row) row.remaining_amount = round2(row.amount - row.applied_amount);
   return row;
 }
 
-export function listVendorDeductions(vendorId: string): VendorDeductionRow[] {
-  const rows = getDb().prepare(`SELECT ${VENDOR_DEDUCTION_SELECT} WHERE d.vendor_id = ? ORDER BY d.deduction_date DESC, d.created_at DESC`).all(vendorId) as unknown as VendorDeductionRow[];
+export async function listVendorDeductions(vendorId: string): Promise<VendorDeductionRow[]> {
+  const rows = await getDb().prepare(`SELECT ${VENDOR_DEDUCTION_SELECT} WHERE d.vendor_id = ? ORDER BY d.deduction_date DESC, d.created_at DESC`).all(vendorId) as unknown as VendorDeductionRow[];
   for (const r of rows) r.remaining_amount = round2(r.amount - r.applied_amount);
   return rows;
 }
@@ -643,9 +643,9 @@ export const DEDUCTION_TRANSITIONS: Record<string, string[]> = {
  * remaining amount. Writes the application row and moves the status to
  * PARTIALLY_APPLIED or APPLIED. The caller writes the audit entry.
  */
-export function applyDeduction(deductionId: string, month: string, amount: number, appliedById: string | null): VendorDeductionRow {
+export async function applyDeduction(deductionId: string, month: string, amount: number, appliedById: string | null): Promise<VendorDeductionRow> {
   const db = getDb();
-  const d = getVendorDeduction(deductionId);
+  const d = await getVendorDeduction(deductionId);
   if (!d) throw new Error(`Deduction not found: ${deductionId}`);
   if (d.status !== "PENDING" && d.status !== "PARTIALLY_APPLIED") {
     throw new Error(`Deduction is ${d.status} and cannot be applied`);
@@ -655,13 +655,13 @@ export function applyDeduction(deductionId: string, month: string, amount: numbe
     throw new Error(`Apply amount must be more than 0 and no more than the remaining SAR ${remaining}`);
   }
   const now = nowIso();
-  db.prepare(
+  await db.prepare(
     `INSERT INTO vendor_deduction_applications (id, deduction_id, month, amount, applied_by_id, created_at) VALUES (?, ?, ?, ?, ?, ?)`
   ).run(cuid(), deductionId, month, amount, appliedById, now);
   const applied = round2(d.applied_amount + amount);
   const status = applied >= d.amount ? "APPLIED" : "PARTIALLY_APPLIED";
-  db.prepare("UPDATE vendor_deductions SET applied_amount = ?, status = ?, updated_at = ? WHERE id = ?").run(applied, status, now, deductionId);
-  return getVendorDeduction(deductionId)!;
+  await db.prepare("UPDATE vendor_deductions SET applied_amount = ?, status = ?, updated_at = ? WHERE id = ?").run(applied, status, now, deductionId);
+  return (await getVendorDeduction(deductionId))!;
 }
 
 export interface VendorAccount {
@@ -696,22 +696,22 @@ export interface VendorAccount {
  * uses), so the account always reflects current attendance; generating
  * the timesheet snapshots the same numbers.
  */
-export function vendorAccount(vendorId: string, month: string): VendorAccount {
+export async function vendorAccount(vendorId: string, month: string): Promise<VendorAccount> {
   const db = getDb();
-  const vendor = getVendor(vendorId);
+  const vendor = await getVendor(vendorId);
   if (!vendor) throw new Error(`Vendor not found: ${vendorId}`);
   const { end } = monthRange(month);
-  const rented = db
+  const rented = await db
     .prepare("SELECT id, equipment_code, registration_no FROM equipment WHERE vendor_id = ? AND ownership = 'RENTAL' AND is_active = 1 ORDER BY equipment_code")
     .all(vendorId) as { id: string; equipment_code: string | null; registration_no: string | null }[];
   const equipment: VendorAccount["equipment"] = [];
   let grossRent = 0;
   for (const e of rented) {
-    const base = computeTimesheet(e.id, month).baseAmount;
+    const base = (await computeTimesheet(e.id, month)).baseAmount;
     grossRent = round2(grossRent + base);
     equipment.push({ equipmentId: e.id, equipmentCode: e.equipment_code, registrationNo: e.registration_no, baseAmount: base });
   }
-  const deductions = listVendorDeductions(vendorId);
+  const deductions = await listVendorDeductions(vendorId);
   let deductionsPending = 0;
   const pendingDeductions: VendorDeductionRow[] = [];
   for (const d of deductions) {
@@ -720,7 +720,7 @@ export function vendorAccount(vendorId: string, month: string): VendorAccount {
       pendingDeductions.push(d);
     }
   }
-  const appliedRows = db
+  const appliedRows = await db
     .prepare(
       `SELECT a.deduction_id AS deductionId, d.reason AS reason, d.reference AS reference, a.amount AS amount
        FROM vendor_deduction_applications a LEFT JOIN vendor_deductions d ON d.id = a.deduction_id
@@ -729,7 +729,7 @@ export function vendorAccount(vendorId: string, month: string): VendorAccount {
     .all(vendorId, month) as unknown as VendorAccount["appliedThisMonth"];
   let deductionsApplied = 0;
   for (const a of appliedRows) deductionsApplied = round2(deductionsApplied + a.amount);
-  const priorRows = db
+  const priorRows = await db
     .prepare(
       `SELECT id, advance_date AS advanceDate, amount, reference FROM vendor_advances
        WHERE vendor_id = ? AND advance_date <= ? AND (applied_in_month IS NULL OR applied_in_month >= ?)
@@ -739,7 +739,7 @@ export function vendorAccount(vendorId: string, month: string): VendorAccount {
   let priorAdvances = 0;
   for (const a of priorRows) priorAdvances = round2(priorAdvances + a.amount);
   const payable = Math.max(0, round2(grossRent - deductionsApplied - priorAdvances));
-  const payments = db
+  const payments = await db
     .prepare(
       `SELECT p.id AS id, p.payment_date AS paymentDate, p.amount AS amount, m.label AS paymentMethodLabel, p.reference AS reference
        FROM vendor_payments p LEFT JOIN master_list_values m ON m.id = p.payment_method_id
@@ -769,8 +769,8 @@ export function vendorAccount(vendorId: string, month: string): VendorAccount {
 }
 
 /** Remaining balance of a month's payable (payable − paid). */
-export function vendorMonthRemaining(vendorId: string, month: string): number {
-  const a = vendorAccount(vendorId, month);
+export async function vendorMonthRemaining(vendorId: string, month: string): Promise<number> {
+  const a = await vendorAccount(vendorId, month);
   return round2(a.payable - a.paid);
 }
 

@@ -21,7 +21,7 @@ export async function GET(req: Request) {
   if (q.get("companyId")) { where.push("m.company_id = ?"); params.push(q.get("companyId")!); }
   if (q.get("projectId")) { where.push("m.project_id = ?"); params.push(q.get("projectId")!); }
   if (q.get("direction") === "IN" || q.get("direction") === "OUT") { where.push("m.direction = ?"); params.push(q.get("direction")!); }
-  const rows = getDb()
+  const rows = await getDb()
     .prepare(
       `SELECT m.*, c.name AS company_name, p.name AS project_name,
          pm.label AS payment_method_label, u.full_name AS entered_by_name
@@ -48,11 +48,11 @@ export async function POST(req: Request) {
   const body = await req.json().catch(() => ({}));
   const db = getDb();
   const companyId = String(body.companyId || "");
-  const company = db.prepare("SELECT id, name FROM companies WHERE id = ?").get(companyId) as { id: string; name: string } | undefined;
+  const company = await db.prepare("SELECT id, name FROM companies WHERE id = ?").get(companyId) as { id: string; name: string } | undefined;
   if (!company) return error("Company not found", 400);
   const projectId = body.projectId ? String(body.projectId) : null;
   if (projectId) {
-    const project = db.prepare("SELECT id FROM projects WHERE id = ? AND company_id = ?").get(projectId, companyId) as { id: string } | undefined;
+    const project = await db.prepare("SELECT id FROM projects WHERE id = ? AND company_id = ?").get(projectId, companyId) as { id: string } | undefined;
     if (!project) return error("Project not found in this company", 400);
   }
   const direction = String(body.direction || "").toUpperCase();
@@ -64,10 +64,10 @@ export async function POST(req: Request) {
   const entryDate = String(body.entryDate || body.date || "");
   if (!isValidDate(entryDate)) return error("entryDate must be YYYY-MM-DD", 400);
   const paymentMethodId = body.paymentMethodId ? String(body.paymentMethodId) : null;
-  if (paymentMethodId && !validMasterValue(paymentMethodId, "PAYMENT_METHOD")) return error("Payment method must be an active payment method", 400);
+  if (paymentMethodId && !await validMasterValue(paymentMethodId, "PAYMENT_METHOD")) return error("Payment method must be an active payment method", 400);
   const id = cuid();
   const now = nowIso();
-  db.prepare(
+  await db.prepare(
     `INSERT INTO manual_ledger_entries (id, company_id, project_id, direction, category, amount, entry_date,
        party, reference, payment_method_id, notes, created_by_id, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -78,7 +78,7 @@ export async function POST(req: Request) {
     paymentMethodId, body.notes ? String(body.notes).trim() : null,
     auth.user.id, now, now
   );
-  writeAudit({
+  await writeAudit({
     actor: auth.user, action: "CREATE", recordType: "ManualLedgerEntry", recordId: id,
     summary: `Recorded manual money-${direction === "IN" ? "in" : "out"} of SAR ${amount} (${category}${projectId ? ", project" : ", company level"})`,
     newValue: { direction, category, amount, entryDate },

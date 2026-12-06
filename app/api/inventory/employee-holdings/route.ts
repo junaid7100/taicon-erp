@@ -11,11 +11,11 @@ export async function GET(req: Request) {
   const auth = await requireRoles([...ROLES]);
   if ("response" in auth) return auth.response;
   const q = new URL(req.url).searchParams;
-  const holdings = employeeHoldings({
+  const holdings = await employeeHoldings({
     employeeId: q.get("employeeId") || undefined,
     itemId: q.get("itemId") || undefined,
   });
-  const employees = getDb()
+  const employees = await getDb()
     .prepare("SELECT id, employee_code, full_name FROM employees WHERE status != 'EXIT' ORDER BY employee_code")
     .all() as { id: string; employee_code: string; full_name: string }[];
   return json({

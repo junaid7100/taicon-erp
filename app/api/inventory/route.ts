@@ -10,7 +10,7 @@ export async function GET(req: Request) {
   const auth = await requireRoles([...READ]);
   if ("response" in auth) return auth.response;
   const q = new URL(req.url).searchParams;
-  const rows = stockRegister({
+  const rows = await stockRegister({
     companyId: q.get("companyId") || undefined,
     storeId: q.get("storeId") || undefined,
     itemId: q.get("itemId") || undefined,

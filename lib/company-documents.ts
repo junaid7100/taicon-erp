@@ -58,21 +58,21 @@ function withExpiry(r: CompanyDocumentRow): CompanyDocumentRow {
   return r;
 }
 
-export function getCompanyDocument(id: string): CompanyDocumentRow | undefined {
-  const row = getDb().prepare(`SELECT ${COMPANY_DOCUMENT_SELECT} WHERE d.id = ?`).get(id) as unknown as CompanyDocumentRow | undefined;
+export async function getCompanyDocument(id: string): Promise<CompanyDocumentRow | undefined> {
+  const row = await getDb().prepare(`SELECT ${COMPANY_DOCUMENT_SELECT} WHERE d.id = ?`).get(id) as unknown as CompanyDocumentRow | undefined;
   return row ? withExpiry(row) : undefined;
 }
 
-export function listCompanyDocuments(filters: { companyId?: string; state?: ExpiryState; includeInactive?: boolean } = {}): {
+export async function listCompanyDocuments(filters: { companyId?: string; state?: ExpiryState; includeInactive?: boolean } = {}): Promise<{
   documents: CompanyDocumentRow[];
   counts: { total: number; expired: number; urgent: number; expiringSoon: number; expiresToday: number; normal: number };
-} {
+}> {
   const db = getDb();
   const where: string[] = [];
   const params: (string | number)[] = [];
   if (filters.companyId) { where.push("d.company_id = ?"); params.push(filters.companyId); }
   if (!filters.includeInactive) where.push("d.is_active = 1");
-  const rows = db
+  const rows = await db
     .prepare(`SELECT ${COMPANY_DOCUMENT_SELECT} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY d.expiry_date, d.created_at`)
     .all(...params) as unknown as CompanyDocumentRow[];
   const documents = rows.map(withExpiry);
@@ -99,16 +99,16 @@ export interface CompanyDocumentInput {
   fileId?: string | null;
 }
 
-export function validateCompanyDocumentInput(input: CompanyDocumentInput): string | null {
+export async function validateCompanyDocumentInput(input: CompanyDocumentInput): Promise<string | null> {
   const db = getDb();
-  const company = db.prepare("SELECT id FROM companies WHERE id = ?").get(input.companyId) as { id: string } | undefined;
+  const company = await db.prepare("SELECT id FROM companies WHERE id = ?").get(input.companyId) as { id: string } | undefined;
   if (!company) return "Company not found";
-  if (!validMasterValue(input.documentTypeId, "DOCUMENT_TYPE")) return "Document type must be an active document type";
+  if (!await validMasterValue(input.documentTypeId, "DOCUMENT_TYPE")) return "Document type must be an active document type";
   if (input.issueDate && !isValidDate(input.issueDate)) return "issueDate must be YYYY-MM-DD";
   if (input.expiryDate && !isValidDate(input.expiryDate)) return "expiryDate must be YYYY-MM-DD";
   if (input.issueDate && input.expiryDate && input.issueDate > input.expiryDate) return "Issue date must not be after expiry date";
   if (input.fileId) {
-    const f = db.prepare("SELECT id FROM file_assets WHERE id = ?").get(input.fileId) as { id: string } | undefined;
+    const f = await db.prepare("SELECT id FROM file_assets WHERE id = ?").get(input.fileId) as { id: string } | undefined;
     if (!f) return "File not found";
   }
   return null;
@@ -117,21 +117,21 @@ export function validateCompanyDocumentInput(input: CompanyDocumentInput): strin
 /** Insert a company document. A document of a type that already has an
  *  active document for the company replaces it: the old row is
  *  deactivated, never deleted. The caller writes the audit entry. */
-export function insertCompanyDocument(input: CompanyDocumentInput, createdById: string | null): CompanyDocumentRow {
+export async function insertCompanyDocument(input: CompanyDocumentInput, createdById: string | null): Promise<CompanyDocumentRow> {
   const db = getDb();
   const now = nowIso();
-  db.prepare("UPDATE company_documents SET is_active = 0, updated_at = ? WHERE company_id = ? AND document_type_id = ? AND is_active = 1").run(
+  await db.prepare("UPDATE company_documents SET is_active = 0, updated_at = ? WHERE company_id = ? AND document_type_id = ? AND is_active = 1").run(
     now, input.companyId, input.documentTypeId
   );
   const id = cuid();
-  db.prepare(
+  await db.prepare(
     `INSERT INTO company_documents (id, company_id, document_type_id, document_number, issue_date, expiry_date, file_id, is_active, created_by_id, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
   ).run(
     id, input.companyId, input.documentTypeId, input.documentNumber?.trim() || null,
     input.issueDate || null, input.expiryDate || null, input.fileId || null, createdById, now, now
   );
-  return getCompanyDocument(id)!;
+  return (await getCompanyDocument(id))!;
 }
 
 // ---------------------------------------------------------------------------

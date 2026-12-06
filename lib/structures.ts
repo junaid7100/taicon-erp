@@ -122,11 +122,11 @@ export const STRUCTURE_SELECT = `
   LEFT JOIN projects p ON p.id = s.project_id
 `;
 
-export function getStructure(id: string): StructureRow | undefined {
-  return getDb().prepare(`SELECT ${STRUCTURE_SELECT} WHERE s.id = ?`).get(id) as unknown as StructureRow | undefined;
+export async function getStructure(id: string): Promise<StructureRow | undefined> {
+  return await getDb().prepare(`SELECT ${STRUCTURE_SELECT} WHERE s.id = ?`).get(id) as unknown as StructureRow | undefined;
 }
 
-export function listStructures(filters: { companyId?: string; projectId?: string; typeId?: string; includeInactive?: boolean } = {}): StructureRow[] {
+export async function listStructures(filters: { companyId?: string; projectId?: string; typeId?: string; includeInactive?: boolean } = {}): Promise<StructureRow[]> {
   const db = getDb();
   const where: string[] = [];
   const params: (string | number)[] = [];
@@ -135,27 +135,27 @@ export function listStructures(filters: { companyId?: string; projectId?: string
   if (filters.typeId) { where.push("s.type_id = ?"); params.push(filters.typeId); }
   if (!filters.includeInactive) where.push("s.is_active = 1");
   const sql = `SELECT ${STRUCTURE_SELECT} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY s.reference`;
-  return db.prepare(sql).all(...params) as unknown as StructureRow[];
+  return await db.prepare(sql).all(...params) as unknown as StructureRow[];
 }
 
 /** Active WORK_COMPONENT Master Data values, with their configurable
  *  default weight (tonnes) — the phase list Chief Admin configures. */
-export function listWorkComponents(): { id: string; label: string; weight: number | null }[] {
-  return getDb()
+export async function listWorkComponents(): Promise<{ id: string; label: string; weight: number | null }[]> {
+  return await getDb()
     .prepare("SELECT id, label, weight FROM master_list_values WHERE type = 'WORK_COMPONENT' AND is_active = 1 ORDER BY sort_order, label")
     .all() as { id: string; label: string; weight: number | null }[];
 }
 
-export function listStructureTypes(): { id: string; label: string }[] {
-  return getDb()
+export async function listStructureTypes(): Promise<{ id: string; label: string }[]> {
+  return await getDb()
     .prepare("SELECT id, label FROM master_list_values WHERE type = 'STRUCTURE_TYPE' AND is_active = 1 ORDER BY sort_order, label")
     .all() as { id: string; label: string }[];
 }
 
 /** The components linked to one structure, with their planned weights
  *  and the Master Data default weight for each. */
-export function listStructureComponents(structureId: string): StructureComponentRow[] {
-  return getDb()
+export async function listStructureComponents(structureId: string): Promise<StructureComponentRow[]> {
+  return await getDb()
     .prepare(
       `SELECT sc.*, mv.label AS component_label, mv.weight AS component_weight
        FROM structure_components sc
@@ -175,9 +175,9 @@ export interface StructureComponentInput {
  *  with a planned weight > 0 — either given here or from the Master Data
  *  `weight` (tonnes). Returns an error message, or the resolved list
  *  (componentId + plannedWeight) when valid. */
-export function resolveComponents(
+export async function resolveComponents(
   inputs: StructureComponentInput[]
-): { error: string | null; resolved: { componentId: string; plannedWeight: number }[] } {
+): Promise<{ error: string | null; resolved: { componentId: string; plannedWeight: number }[] }> {
   const db = getDb();
   const resolved: { componentId: string; plannedWeight: number }[] = [];
   const seen = new Set<string>();
@@ -185,11 +185,11 @@ export function resolveComponents(
     if (!input.componentId) return { error: "Every work component needs a componentId", resolved: [] };
     if (seen.has(input.componentId)) return { error: "A work component may only be linked once per structure", resolved: [] };
     seen.add(input.componentId);
-    const row = db
+    const row = await db
       .prepare("SELECT id, label, weight FROM master_list_values WHERE id = ? AND type = 'WORK_COMPONENT'")
       .get(input.componentId) as { id: string; label: string; weight: number | null } | undefined;
     if (!row) return { error: "Work component must be a work component value", resolved: [] };
-    const active = db.prepare("SELECT is_active FROM master_list_values WHERE id = ?").get(input.componentId) as { is_active: number } | undefined;
+    const active = await db.prepare("SELECT is_active FROM master_list_values WHERE id = ?").get(input.componentId) as { is_active: number } | undefined;
     if (!active || !active.is_active) return { error: `Work component "${row.label}" is deactivated`, resolved: [] };
     const planned =
       input.plannedWeight !== undefined && input.plannedWeight !== null
@@ -220,20 +220,20 @@ export interface StructureInput {
  *  message, or null when valid. Component weights are resolved by the
  *  caller with resolveComponents() — this checks the structure fields
  *  and that the reference is unique within the company. */
-export function validateStructureInput(input: StructureInput, excludeId?: string): string | null {
+export async function validateStructureInput(input: StructureInput, excludeId?: string): Promise<string | null> {
   const db = getDb();
   if (!input.reference || !String(input.reference).trim()) return "Reference is required";
-  const company = db.prepare("SELECT id FROM companies WHERE id = ?").get(input.companyId) as { id: string } | undefined;
+  const company = await db.prepare("SELECT id FROM companies WHERE id = ?").get(input.companyId) as { id: string } | undefined;
   if (!company) return "Company not found";
-  if (!validMasterValue(input.typeId, "STRUCTURE_TYPE")) return "Type must be an active structure type";
+  if (!await validMasterValue(input.typeId, "STRUCTURE_TYPE")) return "Type must be an active structure type";
   if (input.projectId) {
-    const project = db.prepare("SELECT id, company_id FROM projects WHERE id = ?").get(input.projectId) as { id: string; company_id: string } | undefined;
+    const project = await db.prepare("SELECT id, company_id FROM projects WHERE id = ?").get(input.projectId) as { id: string; company_id: string } | undefined;
     if (!project) return "Project not found";
     if (project.company_id !== input.companyId) return "The project belongs to a different company";
   }
   if (!Number.isFinite(input.totalWeight) || input.totalWeight <= 0) return "Total weight must be more than 0 tonnes";
   if (!Array.isArray(input.components)) return "components must be a list of work components";
-  const clash = db.prepare("SELECT id FROM structures WHERE company_id = ? AND reference = ?").get(input.companyId, String(input.reference).trim()) as { id: string } | undefined;
+  const clash = await db.prepare("SELECT id FROM structures WHERE company_id = ? AND reference = ?").get(input.companyId, String(input.reference).trim()) as { id: string } | undefined;
   if (clash && clash.id !== excludeId) return `A structure with reference "${String(input.reference).trim()}" already exists for this company`;
   return null;
 }
@@ -241,11 +241,11 @@ export function validateStructureInput(input: StructureInput, excludeId?: string
 /** Insert a validated structure with its component links. The caller
  *  validates first (validateStructureInput + resolveComponents) and
  *  writes the audit entry. */
-export function insertStructure(input: StructureInput, resolvedComponents: { componentId: string; plannedWeight: number }[], createdById: string | null): StructureRow {
+export async function insertStructure(input: StructureInput, resolvedComponents: { componentId: string; plannedWeight: number }[], createdById: string | null): Promise<StructureRow> {
   const db = getDb();
   const now = nowIso();
   const id = cuid();
-  db.prepare(
+  await db.prepare(
     `INSERT INTO structures (id, reference, type_id, company_id, project_id, location, total_weight, is_active, created_by_id, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
   ).run(
@@ -253,24 +253,24 @@ export function insertStructure(input: StructureInput, resolvedComponents: { com
     input.location?.trim() || null, round2(input.totalWeight), createdById, now, now
   );
   for (const c of resolvedComponents) {
-    db.prepare(
+    await db.prepare(
       `INSERT INTO structure_components (id, structure_id, component_id, planned_weight, created_by_id, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`
     ).run(cuid(), id, c.componentId, c.plannedWeight, createdById, now, now);
   }
-  return getStructure(id)!;
+  return (await getStructure(id))!;
 }
 
 /** Replace a structure's component links with a validated, resolved
  *  list (full replace — links are configuration, not transactions, so
  *  replacing them never deletes progress entries or claims, which
  *  reference the structure and component directly). */
-export function replaceStructureComponents(structureId: string, resolvedComponents: { componentId: string; plannedWeight: number }[], actorId: string | null): void {
+export async function replaceStructureComponents(structureId: string, resolvedComponents: { componentId: string; plannedWeight: number }[], actorId: string | null): Promise<void> {
   const db = getDb();
   const now = nowIso();
-  db.prepare("DELETE FROM structure_components WHERE structure_id = ?").run(structureId);
+  await db.prepare("DELETE FROM structure_components WHERE structure_id = ?").run(structureId);
   for (const c of resolvedComponents) {
-    db.prepare(
+    await db.prepare(
       `INSERT INTO structure_components (id, structure_id, component_id, planned_weight, created_by_id, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`
     ).run(cuid(), structureId, c.componentId, c.plannedWeight, actorId, now, now);
@@ -306,13 +306,13 @@ export const PROGRESS_SELECT = `
   LEFT JOIN users u ON u.id = pe.created_by_id
 `;
 
-export function getProgressEntry(id: string): ProgressEntryRow | undefined {
-  const row = getDb().prepare(`SELECT ${PROGRESS_SELECT} WHERE pe.id = ?`).get(id) as unknown as ProgressEntryRow | undefined;
+export async function getProgressEntry(id: string): Promise<ProgressEntryRow | undefined> {
+  const row = await getDb().prepare(`SELECT ${PROGRESS_SELECT} WHERE pe.id = ?`).get(id) as unknown as ProgressEntryRow | undefined;
   if (row) row.status_label = PROGRESS_STATUS_LABELS[row.status];
   return row;
 }
 
-export function listProgressEntries(filters: { companyId?: string; structureId?: string; componentId?: string; month?: string } = {}): ProgressEntryRow[] {
+export async function listProgressEntries(filters: { companyId?: string; structureId?: string; componentId?: string; month?: string } = {}): Promise<ProgressEntryRow[]> {
   const db = getDb();
   const where: string[] = [];
   const params: (string | number)[] = [];
@@ -325,7 +325,7 @@ export function listProgressEntries(filters: { companyId?: string; structureId?:
     params.push(start, end);
   }
   const sql = `SELECT ${PROGRESS_SELECT} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY pe.progress_date DESC, pe.created_at DESC`;
-  const rows = db.prepare(sql).all(...params) as unknown as ProgressEntryRow[];
+  const rows = await db.prepare(sql).all(...params) as unknown as ProgressEntryRow[];
   for (const r of rows) r.status_label = PROGRESS_STATUS_LABELS[r.status];
   return rows;
 }
@@ -333,8 +333,8 @@ export function listProgressEntries(filters: { companyId?: string; structureId?:
 /** The current status of one structure or one of its components: the
  *  latest entry for it (by date, then by creation time). No entry yet
  *  means Not Started. */
-export function currentStatus(structureId: string, componentId: string | null): ProgressStatus {
-  const row = getDb()
+export async function currentStatus(structureId: string, componentId: string | null): Promise<ProgressStatus> {
+  const row = await getDb()
     .prepare(
       `SELECT status FROM structure_progress_entries
        WHERE structure_id = ? AND component_id IS ?
@@ -350,13 +350,13 @@ export function currentStatus(structureId: string, componentId: string | null): 
  *  structure's status; otherwise it is derived from its components: all
  *  Complete → Complete; any Partially Complete or Complete → Partially
  *  Complete; otherwise Not Started. */
-export function structureProgress(structureId: string): {
+export async function structureProgress(structureId: string): Promise<{
   status: ProgressStatus;
   statusLabel: string;
   structureLevel: ProgressStatus | null;
   components: { componentId: string; componentLabel: string | null; plannedWeight: number; status: ProgressStatus; statusLabel: string; claimedTotal: number }[];
-} {
-  const structureLevelRow = getDb()
+}> {
+  const structureLevelRow = await getDb()
     .prepare(
       `SELECT status FROM structure_progress_entries
        WHERE structure_id = ? AND component_id IS NULL
@@ -364,18 +364,18 @@ export function structureProgress(structureId: string): {
     )
     .get(structureId) as { status: ProgressStatus } | undefined;
   const structureLevel = structureLevelRow?.status ?? null;
-  const links = listStructureComponents(structureId);
-  const components = links.map((link) => {
-    const status = currentStatus(structureId, link.component_id);
+  const links = await listStructureComponents(structureId);
+  const components = await Promise.all(links.map(async (link) => {
+    const status = await currentStatus(structureId, link.component_id);
     return {
       componentId: link.component_id,
       componentLabel: link.component_label,
       plannedWeight: link.planned_weight,
       status,
       statusLabel: PROGRESS_STATUS_LABELS[status],
-      claimedTotal: claimTotalFor(structureId, link.component_id),
+      claimedTotal: await claimTotalFor(structureId, link.component_id),
     };
-  });
+  }));
   let status: ProgressStatus;
   if (structureLevel) {
     status = structureLevel;
@@ -393,17 +393,17 @@ export function structureProgress(structureId: string): {
 
 /** A structure with its components, derived progress and claimed total —
  *  the one shape the list, detail, monthly view and export all use. */
-export function structureWithProgress(structure: StructureRow): StructureRow {
-  const progress = structureProgress(structure.id);
+export async function structureWithProgress(structure: StructureRow): Promise<StructureRow> {
+  const progress = await structureProgress(structure.id);
   return {
     ...structure,
-    components: progress.components.map((c) => {
-      const link = listStructureComponents(structure.id).find((l) => l.component_id === c.componentId)!;
+    components: await Promise.all(progress.components.map(async (c) => {
+      const link = (await listStructureComponents(structure.id)).find((l) => l.component_id === c.componentId)!;
       return { ...link };
-    }),
+    })),
     status: progress.status,
     status_label: progress.statusLabel,
-    claimed_total: claimTotalFor(structure.id, null),
+    claimed_total: await claimTotalFor(structure.id, null),
   };
 }
 
@@ -420,18 +420,18 @@ export interface ProgressInput {
  *  may not be marked fully complete while any linked component is not
  *  Complete — the spec §13 example (Tower 124: base complete, upper in
  *  progress) must stay partially complete. */
-export function validateProgressInput(input: ProgressInput): string | null {
-  const structure = getStructure(input.structureId);
+export async function validateProgressInput(input: ProgressInput): Promise<string | null> {
+  const structure = await getStructure(input.structureId);
   if (!structure) return "Structure not found";
   if (!structure.is_active) return "Structure is deactivated";
   if (!isValidDate(input.progressDate)) return "progressDate must be YYYY-MM-DD";
   if (!isProgressStatus(input.status)) return "status must be NOT_STARTED, PARTIALLY_COMPLETE or COMPLETE";
   if (input.componentId) {
-    const link = listStructureComponents(input.structureId).find((l) => l.component_id === input.componentId);
+    const link = (await listStructureComponents(input.structureId)).find((l) => l.component_id === input.componentId);
     if (!link) return "The work component is not linked to this structure";
   }
   if (!input.componentId && input.status === "COMPLETE") {
-    const progress = structureProgress(input.structureId);
+    const progress = await structureProgress(input.structureId);
     const incomplete = progress.components.filter((c) => c.status !== "COMPLETE");
     if (incomplete.length > 0) {
       const names = incomplete.map((c) => c.componentLabel ?? c.componentId).join(", ");
@@ -444,18 +444,18 @@ export function validateProgressInput(input: ProgressInput): string | null {
 /** Insert a validated, dated progress entry. This writes to
  *  structure_progress_entries ONLY — it never touches money, claims or
  *  revenue. The caller validates first and writes the audit entry. */
-export function insertProgressEntry(input: ProgressInput, createdById: string | null): ProgressEntryRow {
+export async function insertProgressEntry(input: ProgressInput, createdById: string | null): Promise<ProgressEntryRow> {
   const db = getDb();
   const now = nowIso();
   const id = cuid();
-  db.prepare(
+  await db.prepare(
     `INSERT INTO structure_progress_entries (id, structure_id, component_id, progress_date, status, note, created_by_id, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     id, input.structureId, input.componentId || null, input.progressDate, input.status,
     input.note?.trim() || null, createdById, now, now
   );
-  return getProgressEntry(id)!;
+  return (await getProgressEntry(id))!;
 }
 
 // ---------------------------------------------------------------------------
@@ -488,11 +488,11 @@ export const CLAIM_SELECT = `
   LEFT JOIN users u ON u.id = cl.created_by_id
 `;
 
-export function getClaim(id: string): ClaimRow | undefined {
-  return getDb().prepare(`SELECT ${CLAIM_SELECT} WHERE cl.id = ?`).get(id) as unknown as ClaimRow | undefined;
+export async function getClaim(id: string): Promise<ClaimRow | undefined> {
+  return await getDb().prepare(`SELECT ${CLAIM_SELECT} WHERE cl.id = ?`).get(id) as unknown as ClaimRow | undefined;
 }
 
-export function listClaims(filters: { companyId?: string; structureId?: string; componentId?: string; month?: string } = {}): ClaimRow[] {
+export async function listClaims(filters: { companyId?: string; structureId?: string; componentId?: string; month?: string } = {}): Promise<ClaimRow[]> {
   const db = getDb();
   const where: string[] = [];
   const params: (string | number)[] = [];
@@ -505,19 +505,19 @@ export function listClaims(filters: { companyId?: string; structureId?: string; 
     params.push(start, end);
   }
   const sql = `SELECT ${CLAIM_SELECT} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY cl.claim_date DESC, cl.created_at DESC`;
-  return db.prepare(sql).all(...params) as unknown as ClaimRow[];
+  return await db.prepare(sql).all(...params) as unknown as ClaimRow[];
 }
 
 /** Total claimed (SAR) for a structure, or for one of its components
  *  (componentId null = the whole structure). This is PROJECT REVENUE —
  *  Chunk 7 reads it from structure_claims; it is never derived from
  *  progress, and progress is never derived from it. */
-export function claimTotalFor(structureId: string, componentId: string | null): number {
+export async function claimTotalFor(structureId: string, componentId: string | null): Promise<number> {
   const db = getDb();
   const row =
     componentId === null
-      ? (db.prepare("SELECT COALESCE(SUM(amount), 0) AS total FROM structure_claims WHERE structure_id = ?").get(structureId) as { total: number })
-      : (db.prepare("SELECT COALESCE(SUM(amount), 0) AS total FROM structure_claims WHERE structure_id = ? AND component_id IS ?").get(structureId, componentId) as { total: number });
+      ? (await db.prepare("SELECT COALESCE(SUM(amount), 0) AS total FROM structure_claims WHERE structure_id = ?").get(structureId) as { total: number })
+      : (await db.prepare("SELECT COALESCE(SUM(amount), 0) AS total FROM structure_claims WHERE structure_id = ? AND component_id IS ?").get(structureId, componentId) as { total: number });
   return round2(row.total);
 }
 
@@ -536,19 +536,19 @@ export interface ClaimInput {
  *  component that was completed, and the structure may still be partially
  *  complete (spec §13 example). The component, when given, must be linked
  *  to the structure. */
-export function validateClaimInput(input: ClaimInput): string | null {
+export async function validateClaimInput(input: ClaimInput): Promise<string | null> {
   const db = getDb();
-  const structure = getStructure(input.structureId);
+  const structure = await getStructure(input.structureId);
   if (!structure) return "Structure not found";
   if (!structure.is_active) return "Structure is deactivated";
   if (input.componentId) {
-    const link = listStructureComponents(input.structureId).find((l) => l.component_id === input.componentId);
+    const link = (await listStructureComponents(input.structureId)).find((l) => l.component_id === input.componentId);
     if (!link) return "The work component is not linked to this structure";
   }
   if (!isValidDate(input.claimDate)) return "claimDate must be YYYY-MM-DD";
   if (!Number.isFinite(input.amount) || input.amount <= 0) return "amount must be more than 0 SAR";
   if (input.attachmentFileId) {
-    const file = db.prepare("SELECT id FROM file_assets WHERE id = ?").get(input.attachmentFileId) as { id: string } | undefined;
+    const file = await db.prepare("SELECT id FROM file_assets WHERE id = ?").get(input.attachmentFileId) as { id: string } | undefined;
     if (!file) return "Attachment file not found — upload it first through the file API";
   }
   return null;
@@ -558,11 +558,11 @@ export function validateClaimInput(input: ClaimInput): string | null {
  *  never writes a progress entry and never changes any status. The
  *  structure stays exactly as progressed as it was before the payment.
  *  The caller validates first and writes the audit entry. */
-export function insertClaim(input: ClaimInput, createdById: string | null): ClaimRow {
+export async function insertClaim(input: ClaimInput, createdById: string | null): Promise<ClaimRow> {
   const db = getDb();
   const now = nowIso();
   const id = cuid();
-  db.prepare(
+  await db.prepare(
     `INSERT INTO structure_claims (id, structure_id, component_id, claim_date, amount, description, reference, attachment_file_id, created_by_id, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
@@ -570,14 +570,14 @@ export function insertClaim(input: ClaimInput, createdById: string | null): Clai
     input.description?.trim() || null, input.reference?.trim() || null,
     input.attachmentFileId || null, createdById, now, now
   );
-  return getClaim(id)!;
+  return (await getClaim(id))!;
 }
 
 // ---------------------------------------------------------------------------
 // Monthly views
 // ---------------------------------------------------------------------------
 
-export function monthlyProgress(month: string, filters: { companyId?: string } = {}): {
+export async function monthlyProgress(month: string, filters: { companyId?: string } = {}): Promise<{
   month: string;
   label: string;
   entries: number;
@@ -587,8 +587,8 @@ export function monthlyProgress(month: string, filters: { companyId?: string } =
   structuresTouched: number;
   byDay: { date: string; entries: number; complete: number }[];
   perStructure: { structureId: string; reference: string | null; status: string; statusLabel: string; entries: number }[];
-} {
-  const entries = listProgressEntries({ ...filters, month });
+}> {
+  const entries = await listProgressEntries({ ...filters, month });
   const byDayMap = new Map<string, { entries: number; complete: number }>();
   for (const e of entries) {
     const d = byDayMap.get(e.progress_date) ?? { entries: 0, complete: 0 };
@@ -600,9 +600,9 @@ export function monthlyProgress(month: string, filters: { companyId?: string } =
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([date, v]) => ({ date, ...v }));
   const structureIds = [...new Set(entries.map((e) => e.structure_id))];
-  const perStructure = structureIds.map((id) => {
-    const s = getStructure(id);
-    const p = structureProgress(id);
+  const perStructure = await Promise.all(structureIds.map(async (id) => {
+    const s = await getStructure(id);
+    const p = await structureProgress(id);
     return {
       structureId: id,
       reference: s?.reference ?? null,
@@ -610,7 +610,7 @@ export function monthlyProgress(month: string, filters: { companyId?: string } =
       statusLabel: p.statusLabel,
       entries: entries.filter((e) => e.structure_id === id).length,
     };
-  });
+  }));
   return {
     month,
     label: monthLabel(month),
@@ -624,15 +624,15 @@ export function monthlyProgress(month: string, filters: { companyId?: string } =
   };
 }
 
-export function monthlyClaims(month: string, filters: { companyId?: string; structureId?: string } = {}): {
+export async function monthlyClaims(month: string, filters: { companyId?: string; structureId?: string } = {}): Promise<{
   month: string;
   label: string;
   claims: number;
   totalAmount: number;
   structuresPaid: number;
   byDay: { date: string; claims: number; amount: number }[];
-} {
-  const claims = listClaims({ ...filters, month });
+}> {
+  const claims = await listClaims({ ...filters, month });
   const byDayMap = new Map<string, { claims: number; amount: number }>();
   for (const c of claims) {
     const d = byDayMap.get(c.claim_date) ?? { claims: 0, amount: 0 };
@@ -720,13 +720,13 @@ export const PROGRESS_CSV_COLUMNS = [
   "Entered By",
 ] as const;
 
-export function progressCsvRow(e: ProgressEntryRow): Record<string, unknown> {
-  const claimed = e.component_id ? claimTotalFor(e.structure_id, e.component_id) : claimTotalFor(e.structure_id, null);
+export async function progressCsvRow(e: ProgressEntryRow): Promise<Record<string, unknown>> {
+  const claimed = e.component_id ? await claimTotalFor(e.structure_id, e.component_id) : await claimTotalFor(e.structure_id, null);
   let plannedWeight: number | "" = "";
   if (e.component_id) {
-    plannedWeight = listStructureComponents(e.structure_id).find((l) => l.component_id === e.component_id)?.planned_weight ?? "";
+    plannedWeight = (await listStructureComponents(e.structure_id)).find((l) => l.component_id === e.component_id)?.planned_weight ?? "";
   } else {
-    plannedWeight = getStructure(e.structure_id)?.total_weight ?? "";
+    plannedWeight = (await getStructure(e.structure_id))?.total_weight ?? "";
   }
   return {
     "Progress Date": e.progress_date,

@@ -40,14 +40,14 @@ export async function GET(req: Request) {
   let columns: string[];
   let name: string;
   if (kind === "petty-cash") {
-    rows = listAllocations().map(pettyCashCsvRow);
+    rows = (await listAllocations()).map(pettyCashCsvRow);
     columns = [...PETTY_CASH_CSV_COLUMNS];
     name = "petty-cash";
   } else if (kind === "advances") {
     const employeeId = q.get("employeeId") || "";
     const where = employeeId ? "WHERE a.employee_id = ?" : "";
     const params = employeeId ? [employeeId] : [];
-    const adv = db.prepare(
+    const adv = await db.prepare(
       `SELECT a.*, e.full_name AS employee_name, e.employee_code AS employee_code
        FROM employee_advances a LEFT JOIN employees e ON e.id = a.employee_id
        ${where} ORDER BY a.advance_date DESC`
@@ -59,7 +59,7 @@ export async function GET(req: Request) {
     const employeeId = q.get("employeeId") || "";
     const where = employeeId ? "WHERE d.employee_id = ?" : "";
     const params = employeeId ? [employeeId] : [];
-    const ded = db.prepare(
+    const ded = await db.prepare(
       `SELECT d.*, e.full_name AS employee_name, e.employee_code AS employee_code, t.label AS deduction_type_label
        FROM employee_deductions d LEFT JOIN employees e ON e.id = d.employee_id
        LEFT JOIN master_list_values t ON t.id = d.deduction_type_id
@@ -70,7 +70,7 @@ export async function GET(req: Request) {
     name = "employee-deductions";
   } else {
     const companyId = q.get("companyId") || undefined;
-    const { rows: compared } = budgetVsActual(month, { companyId });
+    const { rows: compared } = await budgetVsActual(month, { companyId });
     rows = compared.map(budgetCsvRow);
     columns = [...BUDGET_CSV_COLUMNS];
     name = `budgets-${month}`;

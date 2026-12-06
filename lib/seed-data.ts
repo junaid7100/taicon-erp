@@ -78,18 +78,18 @@ export const TEST_SALARIES = [
  * SALARY_CHANGE history entry is written with it (actor null = seed).
  * Runs after the employees exist — callers must call seedHrTestData first.
  */
-export function seedPayrollData(db: SeedDatabase, now: string): void {
+export async function seedPayrollData(db: SeedDatabase, now: string): Promise<void> {
   for (const s of TEST_SALARIES) {
-    const emp = db.prepare("SELECT id FROM employees WHERE employee_code = ?").get(s.employeeCode) as { id: string } | undefined;
+    const emp = await db.prepare("SELECT id FROM employees WHERE employee_code = ?").get(s.employeeCode) as { id: string } | undefined;
     if (!emp) continue;
-    const existing = db.prepare("SELECT id FROM salary_profiles WHERE employee_id = ?").get(emp.id) as { id: string } | undefined;
+    const existing = await db.prepare("SELECT id FROM salary_profiles WHERE employee_id = ?").get(emp.id) as { id: string } | undefined;
     if (existing) continue;
     const id = `c-salary-${s.employeeCode.toLowerCase()}`;
-    db.prepare(
+    await db.prepare(
       `INSERT OR IGNORE INTO salary_profiles (id, employee_id, base_salary, effective_from, updated_by_id, created_at, updated_at)
        VALUES (?, ?, ?, ?, NULL, ?, ?)`
     ).run(id, emp.id, s.baseSalary, "2026-01-01", now, now);
-    db.prepare(
+    await db.prepare(
       `INSERT INTO employee_history (id, employee_id, event_type, summary, old_value, new_value, actor_id, created_at)
        VALUES (?, ?, 'SALARY_CHANGE', ?, NULL, ?, NULL, ?)`
     ).run(
@@ -147,56 +147,56 @@ export const TEST_PETTY_CASH = {
  * (lib/db.ts seedIfEmpty and lib/seed.ts), after seedPayrollData, so
  * local and live seeds agree — the same shared-source rule as Chunks 1–2.
  */
-export function seedFinanceData(db: SeedDatabase, now: string): void {
-  const count = db.prepare("SELECT COUNT(*) AS n FROM petty_cash_allocations").get() as { n: number };
+export async function seedFinanceData(db: SeedDatabase, now: string): Promise<void> {
+  const count = await db.prepare("SELECT COUNT(*) AS n FROM petty_cash_allocations").get() as { n: number };
   if (count.n > 0) return;
-  const company = db.prepare("SELECT id FROM companies WHERE name = 'TAICON'").get() as { id: string } | undefined;
+  const company = await db.prepare("SELECT id FROM companies WHERE name = 'TAICON'").get() as { id: string } | undefined;
   if (!company) return;
-  const mvId = (type: string, label: string): string => {
-    const row = db.prepare("SELECT id FROM master_list_values WHERE type=? AND label=?").get(type, label) as { id: string } | undefined;
+  const mvId = async (type: string, label: string): Promise<string> => {
+    const row = await db.prepare("SELECT id FROM master_list_values WHERE type=? AND label=?").get(type, label) as { id: string } | undefined;
     if (!row) throw new Error(`Seed master value missing: ${type} / ${label}`);
     return row.id;
   };
   const a = TEST_PETTY_CASH.allocation;
-  db.prepare(
+  await db.prepare(
     `INSERT OR IGNORE INTO petty_cash_allocations (id, company_id, project_id, foreman_name, allocation_date, amount, reference, notes, attachment_file_id, created_by_id, created_at, updated_at)
      VALUES (?, ?, NULL, ?, ?, ?, ?, 'Spec §7.1 example allocation — seed', NULL, NULL, ?, ?)`
   ).run(a.id, company.id, a.foremanName, a.date, a.amount, a.reference, now, now);
-  const pettyCashMethod = mvId("PAYMENT_METHOD", "Petty Cash");
-  const bankMethod = mvId("PAYMENT_METHOD", "Bank Transfer");
+  const pettyCashMethod = await mvId("PAYMENT_METHOD", "Petty Cash");
+  const bankMethod = await mvId("PAYMENT_METHOD", "Bank Transfer");
   for (const e of TEST_PETTY_CASH.expenses) {
-    db.prepare(
+    await db.prepare(
       `INSERT OR IGNORE INTO expenses (id, company_id, project_id, category_id, ga_category_id, is_g_and_a, expense_date,
          tax_type, base_amount, vat_rate, vat_amount, total_amount, payment_method_id, petty_cash_allocation_id,
          party, invoice_no, notes, receipt_file_id, created_by_id, created_at, updated_at)
        VALUES (?, ?, NULL, ?, NULL, 0, ?, 'NON_VAT', ?, NULL, 0, ?, ?, ?, ?, ?, 'Seed expense — spec §7.1 example', NULL, NULL, ?, ?)`
-    ).run(e.id, company.id, mvId("EXPENSE_CATEGORY", e.category), e.date, e.amount, e.amount, pettyCashMethod, a.id, e.party, e.invoice, now, now);
+    ).run(e.id, company.id, await mvId("EXPENSE_CATEGORY", e.category), e.date, e.amount, e.amount, pettyCashMethod, a.id, e.party, e.invoice, now, now);
   }
   const d = TEST_PETTY_CASH.directExpense;
   const vat = Math.round((d.base * d.vatRate) / 100 * 100) / 100;
-  db.prepare(
+  await db.prepare(
     `INSERT OR IGNORE INTO expenses (id, company_id, project_id, category_id, ga_category_id, is_g_and_a, expense_date,
        tax_type, base_amount, vat_rate, vat_amount, total_amount, payment_method_id, petty_cash_allocation_id,
        party, invoice_no, notes, receipt_file_id, created_by_id, created_at, updated_at)
      VALUES (?, ?, NULL, ?, NULL, 0, ?, 'VAT', ?, ?, ?, ?, ?, NULL, ?, ?, 'Seed direct payment — VAT example', NULL, NULL, ?, ?)`
-  ).run(d.id, company.id, mvId("EXPENSE_CATEGORY", d.category), d.date, d.base, d.vatRate, vat, d.base + vat, bankMethod, d.party, d.invoice, now, now);
+  ).run(d.id, company.id, await mvId("EXPENSE_CATEGORY", d.category), d.date, d.base, d.vatRate, vat, d.base + vat, bankMethod, d.party, d.invoice, now, now);
   const g = TEST_PETTY_CASH.gaExpense;
-  db.prepare(
+  await db.prepare(
     `INSERT OR IGNORE INTO expenses (id, company_id, project_id, category_id, ga_category_id, is_g_and_a, expense_date,
        tax_type, base_amount, vat_rate, vat_amount, total_amount, payment_method_id, petty_cash_allocation_id,
        party, invoice_no, notes, receipt_file_id, created_by_id, created_at, updated_at)
      VALUES (?, ?, NULL, NULL, ?, 1, ?, 'NON_VAT', ?, NULL, 0, ?, ?, NULL, ?, ?, 'Seed Company G&A expense', NULL, NULL, ?, ?)`
-  ).run(g.id, company.id, mvId("GA_CATEGORY", g.gaCategory), g.date, g.amount, g.amount, bankMethod, g.party, g.invoice, now, now);
+  ).run(g.id, company.id, await mvId("GA_CATEGORY", g.gaCategory), g.date, g.amount, g.amount, bankMethod, g.party, g.invoice, now, now);
   // Worker advance paid from the allocation (Chunk 2 model, reused — not
   // duplicated). Dated Jan 2027, see the note above.
   const adv = TEST_PETTY_CASH.advance;
-  const emp = db.prepare("SELECT id FROM employees WHERE employee_code = ?").get(adv.employeeCode) as { id: string } | undefined;
+  const emp = await db.prepare("SELECT id FROM employees WHERE employee_code = ?").get(adv.employeeCode) as { id: string } | undefined;
   if (emp) {
-    db.prepare(
+    await db.prepare(
       `INSERT OR IGNORE INTO employee_advances (id, employee_id, advance_date, amount, reason, reference, recovered_amount, status, recovered_in_run_id, created_by_id, created_at, updated_at)
        VALUES (?, ?, ?, ?, 'Personal advance — paid from petty cash (seed)', ?, 0, 'OPEN', NULL, NULL, ?, ?)`
     ).run(adv.id, emp.id, adv.date, adv.amount, adv.reference, now, now);
-    db.prepare(
+    await db.prepare(
       `INSERT OR IGNORE INTO petty_cash_advance_links (id, allocation_id, advance_id, created_at) VALUES (?, ?, ?, ?)`
     ).run(adv.linkId, a.id, adv.id, now);
   }
@@ -215,9 +215,9 @@ export const SEED_USERS = [
 // (that would be a circular import).
 export interface SeedDatabase {
   prepare(sql: string): {
-    run(...args: unknown[]): { changes: number | bigint };
-    get(...args: unknown[]): Record<string, unknown> | undefined;
-    all(...args: unknown[]): Record<string, unknown>[];
+    run(...args: unknown[]): Promise<{ changes: number | bigint }>;
+    get(...args: unknown[]): Promise<Record<string, unknown> | undefined>;
+    all(...args: unknown[]): Promise<Record<string, unknown>[]>;
   };
 }
 
@@ -231,14 +231,14 @@ export interface SeedDatabase {
  * live test. Idempotent: rules and employees use INSERT OR IGNORE, and
  * documents are only written for employees that have none yet.
  */
-export function seedHrTestData(db: SeedDatabase, now: string): void {
+export async function seedHrTestData(db: SeedDatabase, now: string): Promise<void> {
   // Spec §5.2 example rules (Medical Certificate for all occupations is
   // seeded by the caller, as before — this adds the 9 examples, 18 total).
   for (const [occLabel, docLabel] of SPEC_RULES) {
-    const occ = db.prepare("SELECT id FROM master_list_values WHERE type='OCCUPATION' AND label=?").get(occLabel) as { id: string } | undefined;
-    const doc = db.prepare("SELECT id FROM master_list_values WHERE type='DOCUMENT_TYPE' AND label=?").get(docLabel) as { id: string } | undefined;
+    const occ = await db.prepare("SELECT id FROM master_list_values WHERE type='OCCUPATION' AND label=?").get(occLabel) as { id: string } | undefined;
+    const doc = await db.prepare("SELECT id FROM master_list_values WHERE type='DOCUMENT_TYPE' AND label=?").get(docLabel) as { id: string } | undefined;
     if (occ && doc) {
-      db.prepare(
+      await db.prepare(
         `INSERT OR IGNORE INTO occupation_requirements (id, occupation_id, document_type_id, required, notes, created_at)
          VALUES (?, ?, ?, 1, 'Spec §5.2 example — confirm with TAICON', ?)`
       ).run(`c-req-spec-${occLabel}`, occ.id, doc.id, now);
@@ -247,33 +247,33 @@ export function seedHrTestData(db: SeedDatabase, now: string): void {
 
   // Test employees — only when the register is empty (real data added
   // later must never be wiped or duplicated by a re-seed).
-  const count = db.prepare("SELECT COUNT(*) AS n FROM employees").get() as { n: number };
+  const count = await db.prepare("SELECT COUNT(*) AS n FROM employees").get() as { n: number };
   if (count.n > 0) return;
-  const company = db.prepare("SELECT id FROM companies WHERE name = 'TAICON'").get() as { id: string } | undefined;
+  const company = await db.prepare("SELECT id FROM companies WHERE name = 'TAICON'").get() as { id: string } | undefined;
   if (!company) return;
-  const occId = (label: string): string => {
-    const row = db.prepare("SELECT id FROM master_list_values WHERE type='OCCUPATION' AND label=?").get(label) as { id: string } | undefined;
+  const occId = async (label: string): Promise<string> => {
+    const row = await db.prepare("SELECT id FROM master_list_values WHERE type='OCCUPATION' AND label=?").get(label) as { id: string } | undefined;
     if (!row) throw new Error(`Seed occupation missing: ${label}`);
     return row.id;
   };
   for (const e of TEST_EMPLOYEES) {
-    db.prepare(
+    await db.prepare(
       `INSERT OR IGNORE INTO employees (id, employee_code, full_name, arabic_name, father_name, date_of_birth, nationality,
         company_id, project_id, occupation_id, status, joining_date, iqama_number, passport_number, border_number,
         visa_number, insurance_number, bank_name, account_number, iban, saudi_contact, home_contact, email, photo_file_id, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       e.id, e.employeeCode, e.fullName, e.arabicName, e.fatherName, e.dateOfBirth, e.nationality,
-      company.id, null, occId(e.occupation), "WORKING", e.joiningDate, e.iqamaNumber, e.passportNumber,
+      company.id, null, await occId(e.occupation), "WORKING", e.joiningDate, e.iqamaNumber, e.passportNumber,
       e.borderNumber, e.visaNumber, e.insuranceNumber, e.bankName, e.accountNumber, e.iban,
       e.saudiContact, e.homeContact, e.email, null, now, now
     );
   }
   for (const d of TEST_DOCUMENTS) {
-    const emp = db.prepare("SELECT id FROM employees WHERE employee_code = ?").get(d.employeeCode) as { id: string } | undefined;
-    const typeRow = db.prepare("SELECT id FROM master_list_values WHERE type='DOCUMENT_TYPE' AND label=?").get(d.type) as { id: string } | undefined;
+    const emp = await db.prepare("SELECT id FROM employees WHERE employee_code = ?").get(d.employeeCode) as { id: string } | undefined;
+    const typeRow = await db.prepare("SELECT id FROM master_list_values WHERE type='DOCUMENT_TYPE' AND label=?").get(d.type) as { id: string } | undefined;
     if (!emp || !typeRow) continue;
-    db.prepare(
+    await db.prepare(
       `INSERT OR IGNORE INTO employee_documents (id, employee_id, document_type_id, document_number, issue_date, expiry_date, file_id, is_active, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, NULL, 1, ?, ?)`
     ).run(d.id, emp.id, typeRow.id, d.number, d.issue, d.expiry, now, now);
@@ -371,90 +371,90 @@ export const EQUIPMENT_STATUS_CODES: [string, string][] = [
  * — the same shared-source rule as Chunks 1–3. The status-code fill runs
  * every time (it only touches values with no code set).
  */
-export function seedEquipmentData(db: SeedDatabase, now: string): void {
+export async function seedEquipmentData(db: SeedDatabase, now: string): Promise<void> {
   for (const [label, code] of EQUIPMENT_STATUS_CODES) {
-    db.prepare(
+    await db.prepare(
       "UPDATE master_list_values SET code = ? WHERE type = 'EQUIPMENT_STATUS' AND label = ? AND (code IS NULL OR code = '')"
     ).run(code, label);
   }
-  const count = db.prepare("SELECT COUNT(*) AS n FROM equipment").get() as { n: number };
+  const count = await db.prepare("SELECT COUNT(*) AS n FROM equipment").get() as { n: number };
   if (count.n > 0) return;
-  const company = db.prepare("SELECT id FROM companies WHERE name = 'TAICON'").get() as { id: string } | undefined;
+  const company = await db.prepare("SELECT id FROM companies WHERE name = 'TAICON'").get() as { id: string } | undefined;
   if (!company) return;
-  const mvId = (type: string, label: string): string => {
-    const row = db.prepare("SELECT id FROM master_list_values WHERE type=? AND label=?").get(type, label) as { id: string } | undefined;
+  const mvId = async (type: string, label: string): Promise<string> => {
+    const row = await db.prepare("SELECT id FROM master_list_values WHERE type=? AND label=?").get(type, label) as { id: string } | undefined;
     if (!row) throw new Error(`Seed master value missing: ${type} / ${label}`);
     return row.id;
   };
   const v = TEST_EQUIPMENT.vendor;
-  db.prepare(
+  await db.prepare(
     `INSERT OR IGNORE INTO vendors (id, company_id, name, contact_person, phone, email, address, notes, is_active, created_by_id, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, 'Seed vendor — Chunk 4', 1, NULL, ?, ?)`
   ).run(v.id, company.id, v.name, v.contactPerson, v.phone, v.email, v.address, now, now);
   const r = TEST_EQUIPMENT.rented;
-  db.prepare(
+  await db.prepare(
     `INSERT OR IGNORE INTO equipment (id, equipment_code, company_id, project_id, vendor_id, ownership, type_id,
        registration_no, capacity, make, model, operator_name, operator_contact, operator_iqama,
        operator_licence_no, operator_licence_expiry, rate_basis, monthly_rate, daily_rate, internal_monthly_cost,
        vat_rate, external_rental, is_active, created_by_id, created_at, updated_at)
      VALUES (?, ?, ?, NULL, ?, 'RENTAL', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'MONTHLY', ?, NULL, NULL, ?, 0, 1, NULL, ?, ?)`
   ).run(
-    r.id, r.code, company.id, v.id, mvId("EQUIPMENT_TYPE", r.type), r.registrationNo, r.capacity,
+    r.id, r.code, company.id, v.id, await mvId("EQUIPMENT_TYPE", r.type), r.registrationNo, r.capacity,
     r.make, r.model, r.operatorName, r.operatorContact, r.operatorIqama, r.operatorLicenceNo,
     r.operatorLicenceExpiry, r.monthlyRate, r.vatRate, now, now
   );
   const o = TEST_EQUIPMENT.owned;
-  db.prepare(
+  await db.prepare(
     `INSERT OR IGNORE INTO equipment (id, equipment_code, company_id, project_id, vendor_id, ownership, type_id,
        registration_no, capacity, make, model, operator_name, operator_contact, operator_iqama,
        operator_licence_no, operator_licence_expiry, rate_basis, monthly_rate, daily_rate, internal_monthly_cost,
        vat_rate, external_rental, is_active, created_by_id, created_at, updated_at)
      VALUES (?, ?, ?, NULL, NULL, 'COMPANY_OWNED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'MONTHLY', NULL, NULL, ?, NULL, 0, 1, NULL, ?, ?)`
   ).run(
-    o.id, o.code, company.id, mvId("EQUIPMENT_TYPE", o.type), o.registrationNo, o.capacity,
+    o.id, o.code, company.id, await mvId("EQUIPMENT_TYPE", o.type), o.registrationNo, o.capacity,
     o.make, o.model, o.operatorName, o.operatorContact, o.operatorIqama, o.operatorLicenceNo,
     o.operatorLicenceExpiry, o.internalMonthlyCost, now, now
   );
   // Company-level allocation rows (project NULL) so the allocation
   // history starts at the seed date, the same pattern as employees.
   for (const eqId of [r.id, o.id]) {
-    db.prepare(
+    await db.prepare(
       `INSERT OR IGNORE INTO equipment_allocations (id, equipment_id, project_id, allocated_from, allocated_to, notes, created_by_id, created_at)
        VALUES (?, ?, NULL, '2026-12-01', NULL, 'Seed allocation — company level', NULL, ?)`
     ).run(`c-eqalloc-seed-${eqId === r.id ? "1" : "2"}`, eqId, now);
   }
   // December 2026 attendance: Present = used, Idle = idle, Breakdown = down.
-  const statusId = (label: string): string => mvId("EQUIPMENT_STATUS", label);
+  const statusId = async (label: string): Promise<string> => await mvId("EQUIPMENT_STATUS", label);
   const att = TEST_EQUIPMENT.attendance;
   let n = 0;
-  const insertAtt = (eqId: string, day: number, status: string) => {
+  const insertAtt = async (eqId: string, day: number, status: string) => {
     n += 1;
-    db.prepare(
+    await db.prepare(
       `INSERT OR IGNORE INTO equipment_attendance (id, equipment_id, project_id, work_date, status_id, comment, entered_by_id, created_at, updated_at)
        VALUES (?, ?, NULL, ?, ?, NULL, NULL, ?, ?)`
-    ).run(`c-eqatt-seed-${n}`, eqId, `2026-12-${String(day).padStart(2, "0")}`, statusId(status), now, now);
+    ).run(`c-eqatt-seed-${n}`, eqId, `2026-12-${String(day).padStart(2, "0")}`, await statusId(status), now, now);
   };
-  for (const d of att.rentedUsed) insertAtt(r.id, d, "Present");
-  for (const d of att.rentedIdle) insertAtt(r.id, d, "Idle");
-  for (const d of att.rentedDown) insertAtt(r.id, d, "Breakdown");
-  for (const d of att.ownedUsed) insertAtt(o.id, d, "Present");
-  for (const d of att.ownedIdle) insertAtt(o.id, d, "Idle");
+  for (const d of att.rentedUsed) await insertAtt(r.id, d, "Present");
+  for (const d of att.rentedIdle) await insertAtt(r.id, d, "Idle");
+  for (const d of att.rentedDown) await insertAtt(r.id, d, "Breakdown");
+  for (const d of att.ownedUsed) await insertAtt(o.id, d, "Present");
+  for (const d of att.ownedIdle) await insertAtt(o.id, d, "Idle");
   // Compliance documents (Chunk 1 expiry engine, 30-day alerts).
   for (const d of TEST_EQUIPMENT.documents) {
     const eqId = d.equipmentCode === "EQ-0001" ? r.id : o.id;
-    db.prepare(
+    await db.prepare(
       `INSERT OR IGNORE INTO equipment_documents (id, equipment_id, document_type_id, document_number, issue_date, expiry_date, file_id, is_active, created_by_id, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, NULL, 1, NULL, ?, ?)`
-    ).run(d.id, eqId, mvId("DOCUMENT_TYPE", d.type), d.number, d.issue, d.expiry, now, now);
+    ).run(d.id, eqId, await mvId("DOCUMENT_TYPE", d.type), d.number, d.issue, d.expiry, now, now);
   }
   // Vendor repair deduction (RECORDED) + vendor advance (Dec 2026).
   const ded = TEST_EQUIPMENT.deduction;
-  db.prepare(
+  await db.prepare(
     `INSERT OR IGNORE INTO vendor_deductions (id, vendor_id, equipment_id, deduction_date, amount, applied_amount, reason, reference, status, cancel_reason, created_by_id, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, 0, ?, ?, 'RECORDED', NULL, NULL, ?, ?)`
   ).run(ded.id, v.id, r.id, ded.date, ded.amount, ded.reason, ded.reference, now, now);
   const adv = TEST_EQUIPMENT.advance;
-  db.prepare(
+  await db.prepare(
     `INSERT OR IGNORE INTO vendor_advances (id, vendor_id, advance_date, amount, reason, reference, applied_in_month, created_by_id, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?)`
   ).run(adv.id, v.id, adv.date, adv.amount, adv.reason, adv.reference, now, now);
@@ -515,46 +515,47 @@ export const TEST_INVENTORY = {
  * seedIfEmpty and lib/seed.ts), after seedEquipmentData, so local and
  * live seeds agree — the same shared-source rule as Chunks 1–4.
  */
-export function seedInventoryData(db: SeedDatabase, now: string): void {
-  const count = db.prepare("SELECT COUNT(*) AS n FROM inventory_items").get() as { n: number };
+export async function seedInventoryData(db: SeedDatabase, now: string): Promise<void> {
+  const count = await db.prepare("SELECT COUNT(*) AS n FROM inventory_items").get() as { n: number };
   if (count.n > 0) return;
-  const company = db.prepare("SELECT id FROM companies WHERE name = 'TAICON'").get() as { id: string } | undefined;
+  const company = await db.prepare("SELECT id FROM companies WHERE name = 'TAICON'").get() as { id: string } | undefined;
   if (!company) return;
-  const mvId = (type: string, label: string): string => {
-    const row = db.prepare("SELECT id FROM master_list_values WHERE type=? AND label=?").get(type, label) as { id: string } | undefined;
+  const mvId = async (type: string, label: string): Promise<string> => {
+    const row = await db.prepare("SELECT id FROM master_list_values WHERE type=? AND label=?").get(type, label) as { id: string } | undefined;
     if (!row) throw new Error(`Seed master value missing: ${type} / ${label}`);
     return row.id;
   };
   const s = TEST_INVENTORY.store;
-  db.prepare(
+  await db.prepare(
     `INSERT OR IGNORE INTO inventory_stores (id, company_id, project_id, name, location, is_active, created_by_id, created_at, updated_at)
      VALUES (?, ?, NULL, ?, ?, 1, NULL, ?, ?)`
   ).run(s.id, company.id, s.name, s.location, now, now);
   const itemIdByName = new Map<string, string>();
   const variantIdByKey = new Map<string, string>();
   for (const item of TEST_INVENTORY.items) {
-    db.prepare(
+    await db.prepare(
       `INSERT OR IGNORE INTO inventory_items (id, company_id, name, category_id, unit_id, description, min_stock, reissue_interval_days, is_active, created_by_id, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, NULL, ?, ?)`
-    ).run(item.id, company.id, item.name, mvId("INVENTORY_CATEGORY", item.category), mvId("UNIT", item.unit), item.description, item.minStock, item.reissueIntervalDays, now, now);
+    ).run(item.id, company.id, item.name, await mvId("INVENTORY_CATEGORY", item.category), await mvId("UNIT", item.unit), item.description, item.minStock, item.reissueIntervalDays, now, now);
     itemIdByName.set(item.name, item.id);
-    item.variants.forEach((label, i) => {
+    for (let i = 0; i < item.variants.length; i++) {
+      const label = item.variants[i];
       const vid = `c-var-seed-${item.id.slice(-1)}-${i + 1}`;
-      db.prepare(
+      await db.prepare(
         `INSERT OR IGNORE INTO item_variants (id, item_id, label, is_active, created_by_id, created_at, updated_at)
          VALUES (?, ?, ?, 1, NULL, ?, ?)`
       ).run(vid, item.id, label, now, now);
       variantIdByKey.set(`${item.name}|${label}`, vid);
-    });
+    }
   }
   // Linked Chunk 3 expenses first (receipts reference them): one expense
   // per receipt, Non-VAT, Bank Transfer, category Safety — the purchase is
   // an expense immediately (spec §12).
-  const safetyCat = mvId("EXPENSE_CATEGORY", "Safety");
-  const bankMethod = mvId("PAYMENT_METHOD", "Bank Transfer");
+  const safetyCat = await mvId("EXPENSE_CATEGORY", "Safety");
+  const bankMethod = await mvId("PAYMENT_METHOD", "Bank Transfer");
   for (const r of TEST_INVENTORY.receipts) {
     const total = r.quantity * r.unitCost;
-    db.prepare(
+    await db.prepare(
       `INSERT OR IGNORE INTO expenses (id, company_id, project_id, category_id, ga_category_id, is_g_and_a, expense_date,
          tax_type, base_amount, vat_rate, vat_amount, total_amount, payment_method_id, petty_cash_allocation_id,
          party, invoice_no, notes, receipt_file_id, created_by_id, created_at, updated_at)
@@ -563,7 +564,7 @@ export function seedInventoryData(db: SeedDatabase, now: string): void {
       r.expenseId, company.id, safetyCat, r.date, total, total, bankMethod,
       `${r.item} supplier`, r.reference, `Inventory purchase — ${r.item} (${r.variant}) × ${r.quantity} received into Hail Store (seed)`, now, now
     );
-    db.prepare(
+    await db.prepare(
       `INSERT OR IGNORE INTO inventory_receipts (id, store_id, item_id, variant_id, receipt_date, quantity, unit_cost, total_cost, expense_id, reference, remarks, created_by_id, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Seed receipt — spec §12 example', NULL, ?, ?)`
     ).run(
@@ -572,9 +573,9 @@ export function seedInventoryData(db: SeedDatabase, now: string): void {
     );
   }
   for (const iss of TEST_INVENTORY.issues) {
-    const emp = db.prepare("SELECT id FROM employees WHERE employee_code = ?").get(iss.employeeCode) as { id: string } | undefined;
+    const emp = await db.prepare("SELECT id FROM employees WHERE employee_code = ?").get(iss.employeeCode) as { id: string } | undefined;
     if (!emp) continue;
-    db.prepare(
+    await db.prepare(
       `INSERT OR IGNORE INTO inventory_issues (id, employee_id, store_id, item_id, variant_id, issue_date, quantity, remarks, early_issue, approved_by_id, approved_at, approval_note, deduction_id, created_by_id, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, NULL, NULL, NULL, NULL, ?, ?)`
     ).run(
@@ -583,9 +584,9 @@ export function seedInventoryData(db: SeedDatabase, now: string): void {
     );
   }
   for (const ret of TEST_INVENTORY.returns) {
-    const emp = db.prepare("SELECT id FROM employees WHERE employee_code = ?").get(ret.employeeCode) as { id: string } | undefined;
+    const emp = await db.prepare("SELECT id FROM employees WHERE employee_code = ?").get(ret.employeeCode) as { id: string } | undefined;
     if (!emp) continue;
-    db.prepare(
+    await db.prepare(
       `INSERT OR IGNORE INTO inventory_returns (id, employee_id, store_id, item_id, variant_id, return_date, quantity, condition, remarks, created_by_id, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`
     ).run(
@@ -623,30 +624,30 @@ export const TEST_LEDGER = {
  * seedIfEmpty and lib/seed.ts), after seedStructuresData, so local and
  * live seeds agree — the same shared-source rule as Chunks 1–6.
  */
-export function seedLedgerData(db: SeedDatabase, now: string): void {
-  const company = db.prepare("SELECT id FROM companies WHERE name = 'TAICON'").get() as { id: string } | undefined;
+export async function seedLedgerData(db: SeedDatabase, now: string): Promise<void> {
+  const company = await db.prepare("SELECT id FROM companies WHERE name = 'TAICON'").get() as { id: string } | undefined;
   if (!company) return;
-  const mvId = (type: string, label: string): string => {
-    const row = db.prepare("SELECT id FROM master_list_values WHERE type=? AND label=?").get(type, label) as { id: string } | undefined;
+  const mvId = async (type: string, label: string): Promise<string> => {
+    const row = await db.prepare("SELECT id FROM master_list_values WHERE type=? AND label=?").get(type, label) as { id: string } | undefined;
     if (!row) throw new Error(`Seed master value missing: ${type} / ${label}`);
     return row.id;
   };
-  const budgetCount = db.prepare("SELECT COUNT(*) AS n FROM budgets").get() as { n: number };
+  const budgetCount = await db.prepare("SELECT COUNT(*) AS n FROM budgets").get() as { n: number };
   if (budgetCount.n === 0) {
     for (const b of TEST_LEDGER.budgets) {
-      db.prepare(
+      await db.prepare(
         `INSERT OR IGNORE INTO budgets (id, company_id, project_id, category_id, month, amount, created_by_id, created_at, updated_at)
          VALUES (?, ?, NULL, ?, ?, ?, NULL, ?, ?)`
-      ).run(b.id, company.id, mvId("EXPENSE_CATEGORY", b.category), b.month, b.amount, now, now);
+      ).run(b.id, company.id, await mvId("EXPENSE_CATEGORY", b.category), b.month, b.amount, now, now);
     }
   }
-  const docCount = db.prepare("SELECT COUNT(*) AS n FROM company_documents").get() as { n: number };
+  const docCount = await db.prepare("SELECT COUNT(*) AS n FROM company_documents").get() as { n: number };
   if (docCount.n === 0) {
     const d = TEST_LEDGER.companyDocument;
-    db.prepare(
+    await db.prepare(
       `INSERT OR IGNORE INTO company_documents (id, company_id, document_type_id, document_number, issue_date, expiry_date, file_id, is_active, created_by_id, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, NULL, 1, NULL, ?, ?)`
-    ).run(d.id, company.id, mvId("DOCUMENT_TYPE", d.type), d.number, d.issue, d.expiry, now, now);
+    ).run(d.id, company.id, await mvId("DOCUMENT_TYPE", d.type), d.number, d.issue, d.expiry, now, now);
   }
 }
 
@@ -700,43 +701,43 @@ export const TEST_STRUCTURES = {
  * and lib/seed.ts), after seedInventoryData, so local and live seeds
  * agree — the same shared-source rule as Chunks 1–5.
  */
-export function seedStructuresData(db: SeedDatabase, now: string): void {
+export async function seedStructuresData(db: SeedDatabase, now: string): Promise<void> {
   for (const c of TEST_STRUCTURES.componentWeights) {
-    db.prepare(
+    await db.prepare(
       "UPDATE master_list_values SET weight = ? WHERE type = 'WORK_COMPONENT' AND label = ? AND weight IS NULL"
     ).run(c.weight, c.label);
   }
-  const count = db.prepare("SELECT COUNT(*) AS n FROM structures").get() as { n: number };
+  const count = await db.prepare("SELECT COUNT(*) AS n FROM structures").get() as { n: number };
   if (count.n > 0) return;
-  const company = db.prepare("SELECT id FROM companies WHERE name = 'TAICON'").get() as { id: string } | undefined;
+  const company = await db.prepare("SELECT id FROM companies WHERE name = 'TAICON'").get() as { id: string } | undefined;
   if (!company) return;
-  const mvId = (type: string, label: string): string => {
-    const row = db.prepare("SELECT id FROM master_list_values WHERE type=? AND label=?").get(type, label) as { id: string } | undefined;
+  const mvId = async (type: string, label: string): Promise<string> => {
+    const row = await db.prepare("SELECT id FROM master_list_values WHERE type=? AND label=?").get(type, label) as { id: string } | undefined;
     if (!row) throw new Error(`Seed master value missing: ${type} / ${label}`);
     return row.id;
   };
   const s = TEST_STRUCTURES.structure;
-  db.prepare(
+  await db.prepare(
     `INSERT OR IGNORE INTO structures (id, reference, type_id, company_id, project_id, location, total_weight, is_active, created_by_id, created_at, updated_at)
      VALUES (?, ?, ?, ?, NULL, ?, ?, 1, NULL, ?, ?)`
-  ).run(s.id, s.reference, mvId("STRUCTURE_TYPE", s.type), company.id, s.location, s.totalWeight, now, now);
+  ).run(s.id, s.reference, await mvId("STRUCTURE_TYPE", s.type), company.id, s.location, s.totalWeight, now, now);
   const componentIdByLabel = new Map<string, string>();
   for (const c of s.components) {
-    const componentId = mvId("WORK_COMPONENT", c.label);
+    const componentId = await mvId("WORK_COMPONENT", c.label);
     componentIdByLabel.set(c.label, componentId);
-    db.prepare(
+    await db.prepare(
       `INSERT OR IGNORE INTO structure_components (id, structure_id, component_id, planned_weight, created_by_id, created_at, updated_at)
        VALUES (?, ?, ?, ?, NULL, ?, ?)`
     ).run(`c-structcomp-seed-${c.label.replace(/[^A-Za-z]/g, "").toLowerCase()}`, s.id, componentId, c.plannedWeight, now, now);
   }
   for (const p of TEST_STRUCTURES.progress) {
-    db.prepare(
+    await db.prepare(
       `INSERT OR IGNORE INTO structure_progress_entries (id, structure_id, component_id, progress_date, status, note, created_by_id, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)`
     ).run(p.id, s.id, componentIdByLabel.get(p.component), p.date, p.status, p.note, now, now);
   }
   const cl = TEST_STRUCTURES.claim;
-  db.prepare(
+  await db.prepare(
     `INSERT OR IGNORE INTO structure_claims (id, structure_id, component_id, claim_date, amount, description, reference, attachment_file_id, created_by_id, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?)`
   ).run(cl.id, s.id, componentIdByLabel.get(cl.component), cl.date, cl.amount, cl.description, cl.reference, now, now);

@@ -18,13 +18,13 @@ export async function GET(req: Request) {
   const runId = q.get("runId") || "";
   const format = (q.get("format") || "csv") as ExportFormat;
   if (!["csv", "xlsx", "pdf"].includes(format)) return error("format must be csv, xlsx or pdf", 400);
-  const run = getDb()
+  const run = await getDb()
     .prepare("SELECT r.*, c.name AS company_name FROM payroll_runs r LEFT JOIN companies c ON c.id = r.company_id WHERE r.id = ?")
     .get(runId) as Record<string, unknown> | undefined;
   if (!run) return error("Payroll run not found (runId is required)", 404);
   const month = `${run.year}-${String(run.month as number).padStart(2, "0")}`;
   const label = monthLabel(month);
-  let lines: PayrollLineRow[] = getPayrollLines(runId);
+  let lines: PayrollLineRow[] = await getPayrollLines(runId);
   const employeeId = q.get("employeeId") || "";
   if (employeeId) lines = lines.filter((l) => l.employee_id === employeeId);
   const columns = [...SALARY_CSV_COLUMNS];

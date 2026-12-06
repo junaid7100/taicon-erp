@@ -16,9 +16,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const auth = await requireRoles([...READ]);
   if ("response" in auth) return auth.response;
   const { id } = await params;
-  const claim = getClaim(id);
+  const claim = await getClaim(id);
   if (!claim) return error("Claim not found", 404);
-  const attachments = getDb()
+  const attachments = await getDb()
     .prepare("SELECT id, original_name, mime_type, size_bytes, created_at FROM file_assets WHERE owner_type = 'StructureClaim' AND owner_id = ? ORDER BY created_at DESC")
     .all(id) as Record<string, unknown>[];
   return json({ claim, attachments });
@@ -28,7 +28,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const auth = await requireRoles([...WRITE]);
   if ("response" in auth) return auth.response;
   const { id } = await params;
-  const claim = getClaim(id);
+  const claim = await getClaim(id);
   if (!claim) return error("Claim not found", 404);
   const body = await req.json().catch(() => ({}));
   // Only the attachment link may change — amount, date, structure and
@@ -38,17 +38,17 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   }
   const fileId = body.attachmentFileId ? String(body.attachmentFileId) : null;
   if (fileId) {
-    const file = getDb().prepare("SELECT id FROM file_assets WHERE id = ?").get(fileId) as { id: string } | undefined;
+    const file = await getDb().prepare("SELECT id FROM file_assets WHERE id = ?").get(fileId) as { id: string } | undefined;
     if (!file) return error("Attachment file not found — upload it first through the file API", 400);
   }
-  getDb()
+  await getDb()
     .prepare("UPDATE structure_claims SET attachment_file_id = ?, updated_at = ? WHERE id = ?")
     .run(fileId, nowIso(), id);
-  writeAudit({
+  await writeAudit({
     actor: auth.user, action: "UPDATE", recordType: "StructureClaim", recordId: id,
     summary: `Linked an attachment to claim of SAR ${claim.amount.toLocaleString("en-US")} for ${claim.structure_reference ?? "structure"}`,
     oldValue: { attachmentFileId: claim.attachment_file_id },
     newValue: { attachmentFileId: fileId },
   });
-  return json({ claim: getClaim(id) });
+  return json({ claim: await getClaim(id) });
 }

@@ -27,22 +27,22 @@ export async function GET(req: Request) {
   if (tab === "vat") filters.taxType = "VAT";
   if (tab === "non-vat") filters.taxType = "NON_VAT";
   if (tab === "petty-cash") {
-    const pm = getDb().prepare("SELECT id FROM master_list_values WHERE type = 'PAYMENT_METHOD' AND label = 'Petty Cash'").get() as { id: string } | undefined;
+    const pm = await getDb().prepare("SELECT id FROM master_list_values WHERE type = 'PAYMENT_METHOD' AND label = 'Petty Cash'").get() as { id: string } | undefined;
     if (pm) filters.paymentMethodId = pm.id;
   }
   if (tab === "direct") {
     // Direct payments = every payment method except Petty Cash.
-    const methods = getDb().prepare("SELECT id FROM master_list_values WHERE type = 'PAYMENT_METHOD' AND is_active = 1 AND label != 'Petty Cash'").all() as { id: string }[];
-    const rows = listExpenses(filters).filter((e) => methods.some((m) => m.id === e.payment_method_id));
+    const methods = await getDb().prepare("SELECT id FROM master_list_values WHERE type = 'PAYMENT_METHOD' AND is_active = 1 AND label != 'Petty Cash'").all() as { id: string }[];
+    const rows = (await listExpenses(filters)).filter((e) => methods.some((m) => m.id === e.payment_method_id));
     const totals = expenseTotals(rows);
     return json({ expenses: rows, totals, lists: await lists() });
   }
-  const expenses = listExpenses(filters);
+  const expenses = await listExpenses(filters);
   const totals = expenseTotals(expenses);
   return json({ expenses, totals, lists: await lists() });
 }
 
-function expenseTotals(rows: ReturnType<typeof listExpenses>) {
+function expenseTotals(rows: Awaited<ReturnType<typeof listExpenses>>) {
   return {
     count: rows.length,
     base: rows.reduce((s, r) => s + r.base_amount, 0),
@@ -53,12 +53,12 @@ function expenseTotals(rows: ReturnType<typeof listExpenses>) {
 
 async function lists() {
   const db = getDb();
-  const active = (type: string) =>
-    db.prepare("SELECT id, label FROM master_list_values WHERE type = ? AND is_active = 1 ORDER BY sort_order, label").all(type) as { id: string; label: string }[];
+  const active = async (type: string) =>
+    await db.prepare("SELECT id, label FROM master_list_values WHERE type = ? AND is_active = 1 ORDER BY sort_order, label").all(type) as { id: string; label: string }[];
   return {
-    categories: active("EXPENSE_CATEGORY"),
-    paymentMethods: active("PAYMENT_METHOD"),
-    gaCategories: active("GA_CATEGORY"),
+    categories: await active("EXPENSE_CATEGORY"),
+    paymentMethods: await active("PAYMENT_METHOD"),
+    gaCategories: await active("GA_CATEGORY"),
   };
 }
 
@@ -67,16 +67,16 @@ export async function POST(req: Request) {
   if ("response" in auth) return auth.response;
   const body = await req.json().catch(() => ({}));
   const input = expenseInputFromBody(body, false);
-  const invalid = validateExpenseInput(input);
+  const invalid = await validateExpenseInput(input);
   if (invalid) return error(invalid, 400);
   const total = vatAmounts(input.taxType, input.baseAmount, input.vatRate ?? null).totalAmount;
   if (input.pettyCashAllocationId) {
-    const room = checkPettyCashRoom(input.pettyCashAllocationId, total);
+    const room = await checkPettyCashRoom(input.pettyCashAllocationId, total);
     if (room) return error(room, 400);
   }
-  const expense = insertExpense(input, auth.user.id);
-  const methodLabel = masterValueLabel(input.paymentMethodId);
-  writeAudit({
+  const expense = await insertExpense(input, auth.user.id);
+  const methodLabel = await masterValueLabel(input.paymentMethodId);
+  await writeAudit({
     actor: auth.user, action: "CREATE", recordType: "Expense", recordId: expense.id,
     summary: `Recorded expense of SAR ${expense.total_amount} (${expense.category_label}, ${methodLabel}${expense.petty_cash_allocation_id ? ", petty cash" : ""})`,
     newValue: { total: expense.total_amount, base: expense.base_amount, vat: expense.vat_amount, taxType: expense.tax_type, date: expense.expense_date },

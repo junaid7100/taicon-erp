@@ -35,12 +35,12 @@ export async function GET(req: Request) {
   if (q.get("structureId")) filters.structureId = q.get("structureId")!;
   if (q.get("paymentMethodId")) filters.paymentMethodId = q.get("paymentMethodId")!;
   if (q.get("enteredById")) filters.enteredById = q.get("enteredById")!;
-  const events = listMoneyEvents(filters);
+  const events = await listMoneyEvents(filters);
   const summary = ledgerSummary(events);
   const db = getDb();
   // Filter options, from the company-scoped event set (before the other
   // filters narrow it), so a filter never hides its own other values.
-  const scoped = listMoneyEvents({ companyId: filters.companyId, from, to });
+  const scoped = await listMoneyEvents({ companyId: filters.companyId, from, to });
   const uniq = <T,>(rows: T[], key: (r: T) => string | null, label: (r: T) => string | null) => {
     const map = new Map<string, string>();
     for (const r of rows) {
@@ -49,8 +49,8 @@ export async function GET(req: Request) {
     }
     return [...map.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
   };
-  const companies = (db.prepare("SELECT id, name FROM companies ORDER BY name").all() as { id: string; name: string }[]).map((c) => ({ id: c.id, name: c.name }));
-  const projects = (db.prepare("SELECT id, name FROM projects ORDER BY name").all() as { id: string; name: string }[]).map((p) => ({ id: p.id, name: p.name }));
+  const companies = ((await db.prepare("SELECT id, name FROM companies ORDER BY name").all()) as { id: string; name: string }[]).map((c) => ({ id: c.id, name: c.name }));
+  const projects = ((await db.prepare("SELECT id, name FROM projects ORDER BY name").all()) as { id: string; name: string }[]).map((p) => ({ id: p.id, name: p.name }));
   return json({
     events,
     summary,

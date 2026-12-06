@@ -19,28 +19,28 @@ export async function GET(req: Request) {
   const auth = await requireRoles([...READ]);
   if ("response" in auth) return auth.response;
   const q = new URL(req.url).searchParams;
-  const issues = listIssues({
+  const issues = await listIssues({
     companyId: q.get("companyId") || undefined,
     storeId: q.get("storeId") || undefined,
     itemId: q.get("itemId") || undefined,
     employeeId: q.get("employeeId") || undefined,
     month: q.get("month") || undefined,
   });
-  const items = listItems({ includeInactive: true }).map((it) => ({ ...it, variants: listVariants(it.id, true) }));
-  const employees = getDb()
+  const items = await Promise.all((await listItems({ includeInactive: true })).map(async (it) => ({ ...it, variants: await listVariants(it.id, true) })));
+  const employees = await getDb()
     .prepare("SELECT id, employee_code, full_name FROM employees WHERE status != 'EXIT' ORDER BY employee_code")
     .all() as { id: string; employee_code: string; full_name: string }[];
-  const deductionTypes = getDb()
+  const deductionTypes = await getDb()
     .prepare("SELECT id, label FROM master_list_values WHERE type = 'DEDUCTION_TYPE' AND is_active = 1 ORDER BY sort_order, label")
     .all() as { id: string; label: string }[];
   return json({
     issues,
     totals: { issues: issues.length, quantity: issues.reduce((s, i) => s + i.quantity, 0), early: issues.filter((i) => i.early_issue).length },
-    stores: listStores({ includeInactive: true }),
+    stores: await listStores({ includeInactive: true }),
     items,
     employees,
     deductionTypes,
-    defaultEarlyIssueDeductionTypeId: defaultEarlyIssueDeductionTypeId(),
+    defaultEarlyIssueDeductionTypeId: await defaultEarlyIssueDeductionTypeId(),
   });
 }
 
@@ -64,11 +64,11 @@ export async function POST(req: Request) {
         : Number(body.deductionAmount),
     deductionTypeId: body.deductionTypeId ? String(body.deductionTypeId) : null,
   };
-  const err = validateIssueInput(input);
+  const err = await validateIssueInput(input);
   if (err) return error(err, 400);
   // Stock guard (Chunk 5 decision): an issue may not exceed the available
   // stock of that item/variant at that store.
-  const bal = stockBalance(input.storeId, input.itemId, input.variantId || null);
+  const bal = await stockBalance(input.storeId, input.itemId, input.variantId || null);
   if (input.quantity > bal.balance) {
     return error(`Only ${bal.balance} in stock at this store for this item/variant — cannot issue ${input.quantity}`, 400);
   }
@@ -76,7 +76,7 @@ export async function POST(req: Request) {
   // interval needs approval. Without it, the prompt is returned as a 400
   // carrying the early-issue facts, so the UI can ask and re-submit with
   // approved = true.
-  const early = checkEarlyIssue(input.employeeId, input.itemId, input.issueDate);
+  const early = await checkEarlyIssue(input.employeeId, input.itemId, input.issueDate);
   if (early.early && !input.approved) {
     return json(
       {
@@ -89,15 +89,15 @@ export async function POST(req: Request) {
   if (input.deductionAmount && !early.early) {
     return error("A payroll deduction can only be linked to an early issue", 400);
   }
-  const issue = insertIssue(input, early, auth.user.id);
+  const issue = await insertIssue(input, early, auth.user.id);
   if (issue.deduction_id) {
-    writeAudit({
+    await writeAudit({
       actor: auth.user, action: "CREATE", recordType: "EmployeeDeduction", recordId: issue.deduction_id,
       summary: `Recorded payroll deduction of SAR ${issue.deduction_amount} for early issue of ${issue.item_name} to ${issue.employee_name}`,
       newValue: { amount: issue.deduction_amount, issueId: issue.id },
     });
   }
-  writeAudit({
+  await writeAudit({
     actor: auth.user, action: "CREATE", recordType: "InventoryIssue", recordId: issue.id,
     summary: `Issued ${issue.quantity} × ${issue.item_name}${issue.variant_label ? ` (${issue.variant_label})` : ""} to ${issue.employee_name} (${issue.employee_code})${issue.early_issue ? " — EARLY ISSUE (approved)" : ""}${issue.deduction_id ? ` — payroll deduction SAR ${issue.deduction_amount}` : ""}`,
     newValue: { quantity: issue.quantity, earlyIssue: issue.early_issue, deductionId: issue.deduction_id },

@@ -13,7 +13,7 @@ export async function GET(req: Request) {
   const format = (new URL(req.url).searchParams.get("format") || "csv") as ExportFormat;
   if (!["csv", "xlsx", "pdf"].includes(format)) return error("format must be csv, xlsx or pdf", 400);
   const { toCSV, toExcel, toPDF, exportContentType } = await import("@/lib/exports");
-  const rows = getDb().prepare("SELECT created_at, actor_name, actor_username, action, record_type, record_id, summary FROM audit_events ORDER BY created_at DESC LIMIT 1000").all() as Record<string, unknown>[];
+  const rows = await getDb().prepare("SELECT created_at, actor_name, actor_username, action, record_type, record_id, summary FROM audit_events ORDER BY created_at DESC LIMIT 1000").all() as Record<string, unknown>[];
   const columns = ["Date (+03)", "Actor", "Username", "Action", "Record type", "Record ID", "Summary"];
   const data = rows.map((r) => ({
     "Date (+03)": formatRiyadh(String(r.created_at)),

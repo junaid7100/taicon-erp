@@ -75,47 +75,47 @@ export const ALLOCATION_SELECT = `
   LEFT JOIN projects p ON p.id = a.project_id
 `;
 
-export function getAllocation(id: string): PettyCashAllocationRow | undefined {
-  return getDb().prepare(`SELECT ${ALLOCATION_SELECT} WHERE a.id = ?`).get(id) as unknown as PettyCashAllocationRow | undefined;
+export async function getAllocation(id: string): Promise<PettyCashAllocationRow | undefined> {
+  return await getDb().prepare(`SELECT ${ALLOCATION_SELECT} WHERE a.id = ?`).get(id) as unknown as PettyCashAllocationRow | undefined;
 }
 
 /** The allocation balance, computed from live transactions. Optional
  *  exclusions let an edit re-check the balance without counting the row
  *  being edited against itself. */
-export function allocationBalance(
+export async function allocationBalance(
   allocationId: string,
   exclude?: { expenseId?: string; advanceId?: string }
-): AllocationBalance {
+): Promise<AllocationBalance> {
   const db = getDb();
-  const alloc = db.prepare("SELECT amount FROM petty_cash_allocations WHERE id = ?").get(allocationId) as { amount: number } | undefined;
+  const alloc = await db.prepare("SELECT amount FROM petty_cash_allocations WHERE id = ?").get(allocationId) as { amount: number } | undefined;
   if (!alloc) throw new Error(`Petty-cash allocation not found: ${allocationId}`);
   const expParams: (string | number)[] = [allocationId];
   let expSql = "SELECT COALESCE(SUM(total_amount), 0) AS total FROM expenses WHERE petty_cash_allocation_id = ?";
   if (exclude?.expenseId) { expSql += " AND id != ?"; expParams.push(exclude.expenseId); }
-  const expensesTotal = round2((db.prepare(expSql).get(...expParams) as { total: number }).total);
+  const expensesTotal = round2(((await db.prepare(expSql).get(...expParams)) as { total: number }).total);
   const advParams: (string | number)[] = [allocationId];
   let advSql = `SELECT COALESCE(SUM(ea.amount), 0) AS total FROM petty_cash_advance_links l
     JOIN employee_advances ea ON ea.id = l.advance_id WHERE l.allocation_id = ?`;
   if (exclude?.advanceId) { advSql += " AND l.advance_id != ?"; advParams.push(exclude.advanceId); }
-  const advancesTotal = round2((db.prepare(advSql).get(...advParams) as { total: number }).total);
+  const advancesTotal = round2(((await db.prepare(advSql).get(...advParams)) as { total: number }).total);
   const spent = round2(expensesTotal + advancesTotal);
   return { allocated: round2(alloc.amount), expensesTotal, advancesTotal, spent, remaining: round2(alloc.amount - spent) };
 }
 
-export function allocationWithBalance(id: string): (PettyCashAllocationRow & { balance: AllocationBalance }) | undefined {
-  const row = getAllocation(id);
+export async function allocationWithBalance(id: string): Promise<(PettyCashAllocationRow & { balance: AllocationBalance }) | undefined> {
+  const row = await getAllocation(id);
   if (!row) return undefined;
-  return { ...row, balance: allocationBalance(id) };
+  return { ...row, balance: await allocationBalance(id) };
 }
 
-export function listAllocations(companyId?: string): (PettyCashAllocationRow & { balance: AllocationBalance })[] {
+export async function listAllocations(companyId?: string): Promise<(PettyCashAllocationRow & { balance: AllocationBalance })[]> {
   const db = getDb();
   const rows = (
     companyId
-      ? db.prepare(`SELECT ${ALLOCATION_SELECT} WHERE a.company_id = ? ORDER BY a.allocation_date DESC`).all(companyId)
-      : db.prepare(`SELECT ${ALLOCATION_SELECT} ORDER BY a.allocation_date DESC`).all()
+      ? await db.prepare(`SELECT ${ALLOCATION_SELECT} WHERE a.company_id = ? ORDER BY a.allocation_date DESC`).all(companyId)
+      : await db.prepare(`SELECT ${ALLOCATION_SELECT} ORDER BY a.allocation_date DESC`).all()
   ) as unknown as PettyCashAllocationRow[];
-  return rows.map((r) => ({ ...r, balance: allocationBalance(r.id) }));
+  return await Promise.all(rows.map(async (r) => ({ ...r, balance: await allocationBalance(r.id) })));
 }
 
 // ---------------------------------------------------------------------------
@@ -168,8 +168,8 @@ export const EXPENSE_SELECT = `
   LEFT JOIN file_assets f ON f.id = e.receipt_file_id
 `;
 
-export function getExpense(id: string): ExpenseRow | undefined {
-  return getDb().prepare(`SELECT ${EXPENSE_SELECT} WHERE e.id = ?`).get(id) as unknown as ExpenseRow | undefined;
+export async function getExpense(id: string): Promise<ExpenseRow | undefined> {
+  return await getDb().prepare(`SELECT ${EXPENSE_SELECT} WHERE e.id = ?`).get(id) as unknown as ExpenseRow | undefined;
 }
 
 export interface ExpenseFilters {
@@ -187,7 +187,7 @@ export interface ExpenseFilters {
   search?: string; // invoice no., party, notes
 }
 
-export function listExpenses(filters: ExpenseFilters = {}): ExpenseRow[] {
+export async function listExpenses(filters: ExpenseFilters = {}): Promise<ExpenseRow[]> {
   const db = getDb();
   const where: string[] = [];
   const params: (string | number)[] = [];
@@ -213,7 +213,7 @@ export function listExpenses(filters: ExpenseFilters = {}): ExpenseRow[] {
     params.push(`%${filters.search}%`, `%${filters.search}%`, `%${filters.search}%`);
   }
   const sql = `SELECT ${EXPENSE_SELECT} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY e.expense_date DESC, e.created_at DESC`;
-  return db.prepare(sql).all(...params) as unknown as ExpenseRow[];
+  return await db.prepare(sql).all(...params) as unknown as ExpenseRow[];
 }
 
 /** VAT math, in one place: VAT amount = base × rate ÷ 100, total = base + VAT. */
@@ -227,15 +227,15 @@ export function vatAmounts(taxType: TaxType, baseAmount: number, vatRate: number
   return { vatRate: null, vatAmount: 0, totalAmount: base };
 }
 
-export function validMasterValue(id: string, type: string): boolean {
-  const row = getDb()
+export async function validMasterValue(id: string, type: string): Promise<boolean> {
+  const row = await getDb()
     .prepare("SELECT id FROM master_list_values WHERE id = ? AND type = ? AND is_active = 1")
     .get(id, type) as { id: string } | undefined;
   return !!row;
 }
 
-export function masterValueLabel(id: string): string | null {
-  const row = getDb().prepare("SELECT label FROM master_list_values WHERE id = ?").get(id) as { label: string } | undefined;
+export async function masterValueLabel(id: string): Promise<string | null> {
+  const row = await getDb().prepare("SELECT label FROM master_list_values WHERE id = ?").get(id) as { label: string } | undefined;
   return row?.label ?? null;
 }
 
@@ -282,9 +282,9 @@ export function expenseInputFromBody(body: Record<string, unknown>, isGAndA: boo
 /** Validate an expense (project or G&A). Returns an error message, or
  *  null when the input is valid. The petty-cash balance check is separate
  *  (checkPettyCashRoom), because edits need to exclude the row itself. */
-export function validateExpenseInput(input: ExpenseInput): string | null {
+export async function validateExpenseInput(input: ExpenseInput): Promise<string | null> {
   const db = getDb();
-  const company = db.prepare("SELECT id FROM companies WHERE id = ?").get(input.companyId) as { id: string } | undefined;
+  const company = await db.prepare("SELECT id FROM companies WHERE id = ?").get(input.companyId) as { id: string } | undefined;
   if (!company) return "Company not found";
   if (!isValidDate(input.expenseDate)) return "expenseDate must be YYYY-MM-DD";
   if (!Number.isFinite(input.baseAmount) || input.baseAmount < 0) return "baseAmount must be 0 or more";
@@ -292,17 +292,17 @@ export function validateExpenseInput(input: ExpenseInput): string | null {
   if (input.taxType === "VAT" && input.vatRate !== undefined && input.vatRate !== null && (!Number.isFinite(input.vatRate) || input.vatRate <= 0)) {
     return "vatRate must be more than 0 for a VAT expense";
   }
-  if (!validMasterValue(input.paymentMethodId, "PAYMENT_METHOD")) return "Payment method must be an active payment method";
-  const methodLabel = masterValueLabel(input.paymentMethodId);
+  if (!await validMasterValue(input.paymentMethodId, "PAYMENT_METHOD")) return "Payment method must be an active payment method";
+  const methodLabel = await masterValueLabel(input.paymentMethodId);
   if (input.isGAndA) {
     if (input.projectId) return "A Company G&A expense has no project — it is company level";
-    if (!input.gaCategoryId || !validMasterValue(input.gaCategoryId, "GA_CATEGORY")) return "G&A category must be an active G&A category";
+    if (!input.gaCategoryId || !await validMasterValue(input.gaCategoryId, "GA_CATEGORY")) return "G&A category must be an active G&A category";
     if (input.categoryId) return "A Company G&A expense uses a G&A category, not an expense category";
   } else {
-    if (!input.categoryId || !validMasterValue(input.categoryId, "EXPENSE_CATEGORY")) return "Category must be an active expense category";
+    if (!input.categoryId || !await validMasterValue(input.categoryId, "EXPENSE_CATEGORY")) return "Category must be an active expense category";
     if (input.gaCategoryId) return "A project expense uses an expense category, not a G&A category";
     if (input.projectId) {
-      const proj = db.prepare("SELECT id FROM projects WHERE id = ? AND company_id = ?").get(input.projectId, input.companyId) as { id: string } | undefined;
+      const proj = await db.prepare("SELECT id FROM projects WHERE id = ? AND company_id = ?").get(input.projectId, input.companyId) as { id: string } | undefined;
       if (!proj) return "Project not found in this company";
     }
   }
@@ -310,7 +310,7 @@ export function validateExpenseInput(input: ExpenseInput): string | null {
   // what distinguishes a petty-cash expense from a direct payment).
   if (methodLabel === "Petty Cash") {
     if (!input.pettyCashAllocationId) return "A Petty Cash expense needs a petty-cash allocation";
-    const alloc = getAllocation(input.pettyCashAllocationId);
+    const alloc = await getAllocation(input.pettyCashAllocationId);
     if (!alloc) return "Petty-cash allocation not found";
     if (alloc.company_id !== input.companyId) return "The petty-cash allocation belongs to a different company";
     if (input.projectId && alloc.project_id && alloc.project_id !== input.projectId) {
@@ -320,7 +320,7 @@ export function validateExpenseInput(input: ExpenseInput): string | null {
     return "Only a Petty Cash payment may link a petty-cash allocation";
   }
   if (input.receiptFileId) {
-    const f = db.prepare("SELECT id FROM file_assets WHERE id = ?").get(input.receiptFileId) as { id: string } | undefined;
+    const f = await db.prepare("SELECT id FROM file_assets WHERE id = ?").get(input.receiptFileId) as { id: string } | undefined;
     if (!f) return "Receipt file not found";
   }
   return null;
@@ -329,8 +329,8 @@ export function validateExpenseInput(input: ExpenseInput): string | null {
 /** The hard balance rule: a petty-cash expense is blocked when its total
  *  would take the allocation's remaining balance below zero. Returns an
  *  error message, or null when there is room. */
-export function checkPettyCashRoom(allocationId: string, totalAmount: number, excludeExpenseId?: string): string | null {
-  const balance = allocationBalance(allocationId, excludeExpenseId ? { expenseId: excludeExpenseId } : undefined);
+export async function checkPettyCashRoom(allocationId: string, totalAmount: number, excludeExpenseId?: string): Promise<string | null> {
+  const balance = await allocationBalance(allocationId, excludeExpenseId ? { expenseId: excludeExpenseId } : undefined);
   if (round2(totalAmount) > balance.remaining) {
     return `This expense (SAR ${round2(totalAmount).toLocaleString("en-US")}) exceeds the remaining petty-cash balance of SAR ${balance.remaining.toLocaleString("en-US")} — allocate more cash or use a direct payment`;
   }
@@ -339,12 +339,12 @@ export function checkPettyCashRoom(allocationId: string, totalAmount: number, ex
 
 /** Insert a validated expense. The caller validates first (validateExpenseInput
  *  + checkPettyCashRoom) and writes the audit entry. */
-export function insertExpense(input: ExpenseInput, createdById: string | null): ExpenseRow {
+export async function insertExpense(input: ExpenseInput, createdById: string | null): Promise<ExpenseRow> {
   const db = getDb();
   const now = nowIso();
   const id = cuid();
   const vat = vatAmounts(input.taxType, input.baseAmount, input.vatRate ?? null);
-  db.prepare(
+  await db.prepare(
     `INSERT INTO expenses (id, company_id, project_id, category_id, ga_category_id, is_g_and_a, expense_date,
        tax_type, base_amount, vat_rate, vat_amount, total_amount, payment_method_id, petty_cash_allocation_id,
        party, invoice_no, notes, receipt_file_id, created_by_id, created_at, updated_at)
@@ -357,12 +357,12 @@ export function insertExpense(input: ExpenseInput, createdById: string | null): 
     input.party?.trim() || null, input.invoiceNo?.trim() || null, input.notes?.trim() || null,
     input.receiptFileId || null, createdById, now, now
   );
-  return getExpense(id)!;
+  return (await getExpense(id))!;
 }
 
 /** Monthly expense totals for a month + filters — the period summary on
  *  the monthly expenses page and the figures Chunk 7's P&L will reuse. */
-export function monthlyExpenseTotals(month: string, filters: Omit<ExpenseFilters, "month"> = {}): {
+export async function monthlyExpenseTotals(month: string, filters: Omit<ExpenseFilters, "month"> = {}): Promise<{
   month: string;
   label: string;
   count: number;
@@ -372,8 +372,8 @@ export function monthlyExpenseTotals(month: string, filters: Omit<ExpenseFilters
   categories: number;
   avgPerExpense: number | null;
   byDay: { date: string; count: number; base: number; vat: number; total: number }[];
-} {
-  const rows = listExpenses({ ...filters, month });
+}> {
+  const rows = await listExpenses({ ...filters, month });
   const baseTotal = round2(rows.reduce((s, r) => s + r.base_amount, 0));
   const vatTotal = round2(rows.reduce((s, r) => s + r.vat_amount, 0));
   const total = round2(rows.reduce((s, r) => s + r.total_amount, 0));
@@ -409,7 +409,7 @@ export function monthlyExpenseTotals(month: string, filters: Omit<ExpenseFilters
  *  the month (against any allocation of the company), not only movement
  *  on allocations created that month — an advance paid in January from a
  *  December allocation is January spending. */
-export function monthlyPettyCash(month: string, companyId?: string): {
+export async function monthlyPettyCash(month: string, companyId?: string): Promise<{
   month: string;
   label: string;
   allocations: number;
@@ -418,10 +418,10 @@ export function monthlyPettyCash(month: string, companyId?: string): {
   balanceHeld: number;
   utilisation: number | null;
   byDay: { date: string; allocated: number; expenses: number; advances: number; spent: number }[];
-} {
+}> {
   const { start, end } = monthRange(month);
   const db = getDb();
-  const allocs = listAllocations(companyId).filter((a) => a.allocation_date >= start && a.allocation_date <= end);
+  const allocs = (await listAllocations(companyId)).filter((a) => a.allocation_date >= start && a.allocation_date <= end);
   const allocated = round2(allocs.reduce((s, a) => s + a.amount, 0));
   const byDayMap = new Map<string, { allocated: number; expenses: number; advances: number }>();
   const bump = (date: string, field: "allocated" | "expenses" | "advances", n: number) => {
@@ -435,7 +435,7 @@ export function monthlyPettyCash(month: string, companyId?: string): {
   const companyFilter = companyId ? " AND e.company_id = ?" : "";
   const expParams: string[] = [start, end];
   if (companyId) expParams.push(companyId);
-  const expRows = db
+  const expRows = await db
     .prepare(`SELECT expense_date, total_amount FROM expenses e
       WHERE e.petty_cash_allocation_id IS NOT NULL AND e.expense_date >= ? AND e.expense_date <= ?${companyFilter}`)
     .all(...expParams) as { expense_date: string; total_amount: number }[];
@@ -444,7 +444,7 @@ export function monthlyPettyCash(month: string, companyId?: string): {
   const advCompanyFilter = companyId ? " AND a.company_id = ?" : "";
   const advParams: string[] = [start, end];
   if (companyId) advParams.push(companyId);
-  const advRows = db
+  const advRows = await db
     .prepare(`SELECT ea.advance_date, ea.amount FROM petty_cash_advance_links l
       JOIN employee_advances ea ON ea.id = l.advance_id
       JOIN petty_cash_allocations a ON a.id = l.allocation_id

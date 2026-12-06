@@ -45,7 +45,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     };
     // Re-check the user still exists and is active — a deactivated user
     // loses access immediately, even with a valid token.
-    const row = getDb()
+    const row = await getDb()
       .prepare("SELECT id, full_name, username, role, status FROM users WHERE id = ?")
       .get(payload.sub) as
       | { id: string; full_name: string; username: string; role: Role; status: string }

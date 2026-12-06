@@ -216,9 +216,9 @@ export function parseBool(raw: unknown): boolean | null {
 // Lookups (case-insensitive label matching = "normalising spellings")
 // ---------------------------------------------------------------------------
 
-export function masterByLabel(type: string, label: string): { id: string; label: string } | undefined {
+export async function masterByLabel(type: string, label: string): Promise<{ id: string; label: string } | undefined> {
   const db = getDb();
-  const rows = db
+  const rows = await db
     .prepare("SELECT id, label FROM master_list_values WHERE type = ? AND is_active = 1")
     .all(type) as { id: string; label: string }[];
   const want = label.trim().toLowerCase();
@@ -226,92 +226,92 @@ export function masterByLabel(type: string, label: string): { id: string; label:
     || rows.find((r) => r.label.trim().toLowerCase().replace(/[^a-z0-9]/g, "") === want.replace(/[^a-z0-9]/g, ""));
 }
 
-export function companyByName(name: string): { id: string; name: string } | undefined {
+export async function companyByName(name: string): Promise<{ id: string; name: string } | undefined> {
   const db = getDb();
-  const rows = db.prepare("SELECT id, name FROM companies").all() as { id: string; name: string }[];
+  const rows = await db.prepare("SELECT id, name FROM companies").all() as { id: string; name: string }[];
   const want = name.trim().toLowerCase();
   return rows.find((r) => r.name.trim().toLowerCase() === want)
     || rows.find((r) => r.id === name.trim());
 }
 
-export function defaultCompanyId(): string {
-  const row = getDb().prepare("SELECT id FROM companies WHERE name = 'TAICON'").get() as { id: string } | undefined
-    || (getDb().prepare("SELECT id FROM companies ORDER BY name LIMIT 1").get() as { id: string } | undefined);
+export async function defaultCompanyId(): Promise<string> {
+  const row = await getDb().prepare("SELECT id FROM companies WHERE name = 'TAICON'").get() as { id: string } | undefined
+    || (await getDb().prepare("SELECT id FROM companies ORDER BY name LIMIT 1").get() as { id: string } | undefined);
   if (!row) throw new Error("No company exists yet — import companies first");
   return row.id;
 }
 
-export function projectByCodeOrName(codeOrName: string, companyId: string): { id: string; code: string; name: string } | undefined {
+export async function projectByCodeOrName(codeOrName: string, companyId: string): Promise<{ id: string; code: string; name: string } | undefined> {
   const db = getDb();
   const want = codeOrName.trim().toLowerCase();
-  const rows = db.prepare("SELECT id, code, name FROM projects WHERE company_id = ?").all(companyId) as { id: string; code: string; name: string }[];
+  const rows = await db.prepare("SELECT id, code, name FROM projects WHERE company_id = ?").all(companyId) as { id: string; code: string; name: string }[];
   return rows.find((r) => r.code.trim().toLowerCase() === want)
     || rows.find((r) => r.name.trim().toLowerCase() === want)
     || rows.find((r) => r.id === codeOrName.trim());
 }
 
-export function employeeByCodeOrName(codeOrName: string): { id: string; employee_code: string; full_name: string } | undefined {
+export async function employeeByCodeOrName(codeOrName: string): Promise<{ id: string; employee_code: string; full_name: string } | undefined> {
   const db = getDb();
   const want = codeOrName.trim().toLowerCase();
-  const rows = db.prepare("SELECT id, employee_code, full_name FROM employees").all() as { id: string; employee_code: string; full_name: string }[];
+  const rows = await db.prepare("SELECT id, employee_code, full_name FROM employees").all() as { id: string; employee_code: string; full_name: string }[];
   return rows.find((r) => r.employee_code.trim().toLowerCase() === want)
     || rows.find((r) => r.full_name.trim().toLowerCase() === want)
     || rows.find((r) => r.id === codeOrName.trim());
 }
 
-export function vendorByName(name: string, companyId: string): { id: string; name: string } | undefined {
+export async function vendorByName(name: string, companyId: string): Promise<{ id: string; name: string } | undefined> {
   const db = getDb();
   const want = name.trim().toLowerCase();
-  const rows = db.prepare("SELECT id, name FROM vendors WHERE company_id = ?").all(companyId) as { id: string; name: string }[];
+  const rows = await db.prepare("SELECT id, name FROM vendors WHERE company_id = ?").all(companyId) as { id: string; name: string }[];
   return rows.find((r) => r.name.trim().toLowerCase() === want)
     || rows.find((r) => r.id === name.trim());
 }
 
-export function equipmentByCodeOrReg(codeOrReg: string): { id: string; equipment_code: string; registration_no: string | null; vendor_id: string | null; company_id: string } | undefined {
+export async function equipmentByCodeOrReg(codeOrReg: string): Promise<{ id: string; equipment_code: string; registration_no: string | null; vendor_id: string | null; company_id: string } | undefined> {
   const db = getDb();
   const want = codeOrReg.trim().toLowerCase();
-  const rows = db.prepare("SELECT id, equipment_code, registration_no, vendor_id, company_id FROM equipment").all() as { id: string; equipment_code: string; registration_no: string | null; vendor_id: string | null; company_id: string }[];
+  const rows = await db.prepare("SELECT id, equipment_code, registration_no, vendor_id, company_id FROM equipment").all() as { id: string; equipment_code: string; registration_no: string | null; vendor_id: string | null; company_id: string }[];
   return rows.find((r) => r.equipment_code.trim().toLowerCase() === want)
     || rows.find((r) => (r.registration_no || "").trim().toLowerCase() === want)
     || rows.find((r) => r.id === codeOrReg.trim());
 }
 
-export function itemByName(name: string, companyId: string): { id: string; name: string } | undefined {
+export async function itemByName(name: string, companyId: string): Promise<{ id: string; name: string } | undefined> {
   const db = getDb();
   const want = name.trim().toLowerCase();
-  const rows = db.prepare("SELECT id, name FROM inventory_items WHERE company_id = ?").all(companyId) as { id: string; name: string }[];
+  const rows = await db.prepare("SELECT id, name FROM inventory_items WHERE company_id = ?").all(companyId) as { id: string; name: string }[];
   return rows.find((r) => r.name.trim().toLowerCase() === want)
     || rows.find((r) => r.id === name.trim());
 }
 
-export function storeByName(name: string, companyId: string): { id: string; name: string; company_id: string; project_id: string | null } | undefined {
+export async function storeByName(name: string, companyId: string): Promise<{ id: string; name: string; company_id: string; project_id: string | null } | undefined> {
   const db = getDb();
   const want = name.trim().toLowerCase();
-  const rows = db.prepare("SELECT id, name, company_id, project_id FROM inventory_stores WHERE company_id = ?").all(companyId) as { id: string; name: string; company_id: string; project_id: string | null }[];
+  const rows = await db.prepare("SELECT id, name, company_id, project_id FROM inventory_stores WHERE company_id = ?").all(companyId) as { id: string; name: string; company_id: string; project_id: string | null }[];
   return rows.find((r) => r.name.trim().toLowerCase() === want)
     || rows.find((r) => r.id === name.trim());
 }
 
-export function structureByRef(ref: string, companyId: string): { id: string; reference: string } | undefined {
+export async function structureByRef(ref: string, companyId: string): Promise<{ id: string; reference: string } | undefined> {
   const db = getDb();
   const want = ref.trim().toLowerCase();
-  const rows = db.prepare("SELECT id, reference FROM structures WHERE company_id = ?").all(companyId) as { id: string; reference: string }[];
+  const rows = await db.prepare("SELECT id, reference FROM structures WHERE company_id = ?").all(companyId) as { id: string; reference: string }[];
   return rows.find((r) => r.reference.trim().toLowerCase() === want)
     || rows.find((r) => r.id === ref.trim());
 }
 
-export function allocationByRef(ref: string, companyId: string): { id: string; reference: string | null } | undefined {
+export async function allocationByRef(ref: string, companyId: string): Promise<{ id: string; reference: string | null } | undefined> {
   const db = getDb();
-  const rows = db.prepare("SELECT id, reference FROM petty_cash_allocations WHERE company_id = ?").all(companyId) as { id: string; reference: string | null }[];
+  const rows = await db.prepare("SELECT id, reference FROM petty_cash_allocations WHERE company_id = ?").all(companyId) as { id: string; reference: string | null }[];
   const want = ref.trim().toLowerCase();
   return rows.find((r) => (r.reference || "").trim().toLowerCase() === want)
     || rows.find((r) => r.id === ref.trim());
 }
 
-export function variantByLabel(itemId: string, label: string): { id: string; label: string } | undefined {
+export async function variantByLabel(itemId: string, label: string): Promise<{ id: string; label: string } | undefined> {
   const db = getDb();
   const want = label.trim().toLowerCase();
-  const rows = db.prepare("SELECT id, label FROM item_variants WHERE item_id = ?").all(itemId) as { id: string; label: string }[];
+  const rows = await db.prepare("SELECT id, label FROM item_variants WHERE item_id = ?").all(itemId) as { id: string; label: string }[];
   return rows.find((r) => r.label.trim().toLowerCase() === want)
     || rows.find((r) => r.id === label.trim());
 }
@@ -359,10 +359,10 @@ export interface GroupDef {
   amountField?: string;
   dateField?: string;
   example: Record<string, string>;
-  validate?: (v: Resolved) => string | null;
-  insert: (v: Resolved, ctx: ImportCtx) => { recordId: string; summary: string };
+  validate?: (v: Resolved) => Promise<string | null> | string | null;
+  insert: (v: Resolved, ctx: ImportCtx) => Promise<{ recordId: string; summary: string }> | { recordId: string; summary: string };
   duplicateKey: (v: Resolved) => string | null;
-  duplicateCheck?: ((v: Resolved) => string | null) | null;
+  duplicateCheck?: ((v: Resolved) => Promise<string | null> | string | null) | null;
 }
 
 const F = (key: string, header: string, type: FieldType, extra: Partial<FieldDef> = {}): FieldDef =>
@@ -394,11 +394,11 @@ const PROG_OPTS = [
   { label: "Complete", value: "COMPLETE" },
 ];
 
-function dbRow(sql: string, ...params: (string | number | null)[]): Record<string, unknown> | undefined {
-  return getDb().prepare(sql).get(...params) as Record<string, unknown> | undefined;
+async function dbRow(sql: string, ...params: (string | number | null)[]): Promise<Record<string, unknown> | undefined> {
+  return await getDb().prepare(sql).get(...params) as Record<string, unknown> | undefined;
 }
-function dbExists(sql: string, ...params: (string | number | null)[]): boolean {
-  return !!dbRow(sql, ...params);
+async function dbExists(sql: string, ...params: (string | number | null)[]): Promise<boolean> {
+  return !!await dbRow(sql, ...params);
 }
 
 /** VAT/total cross-check shared by expenses and receipts.
@@ -437,10 +437,10 @@ export const IMPORT_GROUPS: GroupDef[] = [
     ],
     example: { "Company Name": "BTIC", "Legal Name": "BTIC", "Status": "Active" },
     duplicateKey: (v) => `company:${String(v.name || "").trim().toLowerCase()}`,
-    duplicateCheck: (v) => dbExists("SELECT id FROM companies WHERE LOWER(name) = LOWER(?)", String(v.name)) ? `A company named "${v.name}" already exists` : null,
-    insert: (v, ctx) => {
+    duplicateCheck: async (v) => await dbExists("SELECT id FROM companies WHERE LOWER(name) = LOWER(?)", String(v.name)) ? `A company named "${v.name}" already exists` : null,
+    insert: async (v, ctx) => {
       const db = getDb(); const id = cuid(); const now = nowIso();
-      db.prepare("INSERT INTO companies (id, name, legal_name, status, bank_info, tax_info, registration_info, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      await db.prepare("INSERT INTO companies (id, name, legal_name, status, bank_info, tax_info, registration_info, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .run(id, v.name, v.legalName || null, v.status || "ACTIVE", v.bankInfo || null, v.taxInfo || null, v.registrationInfo || null, now, now);
       return { recordId: id, summary: `Created company ${v.name}` };
     },
@@ -461,10 +461,10 @@ export const IMPORT_GROUPS: GroupDef[] = [
     ],
     example: { Company: "TAICON", "Project Name": "Hail Tower", "Project Code": "HAIL-01", Location: "Hail" },
     duplicateKey: (v) => `project:${String(v.code || "").trim().toLowerCase()}`,
-    duplicateCheck: (v) => dbExists("SELECT id FROM projects WHERE LOWER(code) = LOWER(?)", String(v.code)) ? `A project with code "${v.code}" already exists` : null,
-    insert: (v) => {
+    duplicateCheck: async (v) => await dbExists("SELECT id FROM projects WHERE LOWER(code) = LOWER(?)", String(v.code)) ? `A project with code "${v.code}" already exists` : null,
+    insert: async (v) => {
       const db = getDb(); const id = cuid(); const now = nowIso();
-      db.prepare("INSERT INTO projects (id, company_id, name, code, location, start_date, scope, main_contractor, contract_no, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      await db.prepare("INSERT INTO projects (id, company_id, name, code, location, start_date, scope, main_contractor, contract_no, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .run(id, v.company, v.name, v.code, v.location || null, v.startDate || null, v.scope || null, v.mainContractor || null, v.contractNo || null, v.status || "ACTIVE", now, now);
       return { recordId: id, summary: `Created project ${v.name} (${v.code})` };
     },
@@ -487,10 +487,10 @@ export const IMPORT_GROUPS: GroupDef[] = [
     ],
     example: { "List Type": "Occupations", Label: "Welder" },
     duplicateKey: (v) => `master:${v.type}:${String(v.label || "").trim().toLowerCase()}`,
-    duplicateCheck: (v) => dbExists("SELECT id FROM master_list_values WHERE type = ? AND LOWER(label) = LOWER(?)", String(v.type), String(v.label)) ? `Master data already has "${v.label}" in ${v.type}` : null,
-    insert: (v) => {
+    duplicateCheck: async (v) => await dbExists("SELECT id FROM master_list_values WHERE type = ? AND LOWER(label) = LOWER(?)", String(v.type), String(v.label)) ? `Master data already has "${v.label}" in ${v.type}` : null,
+    insert: async (v) => {
       const db = getDb(); const id = cuid(); const now = nowIso();
-      db.prepare("INSERT INTO master_list_values (id, type, label, code, is_active, sort_order, weight, description, created_at, updated_at) VALUES (?, ?, ?, ?, 1, 0, ?, ?, ?, ?)")
+      await db.prepare("INSERT INTO master_list_values (id, type, label, code, is_active, sort_order, weight, description, created_at, updated_at) VALUES (?, ?, ?, ?, 1, 0, ?, ?, ?, ?)")
         .run(id, v.type, v.label, v.code || null, typeof v.weight === "number" ? v.weight : null, v.description || null, now, now);
       return { recordId: id, summary: `Added master-data value "${v.label}" (${v.type})` };
     },
@@ -515,17 +515,17 @@ export const IMPORT_GROUPS: GroupDef[] = [
     ],
     example: { "Full Name": "Test Worker", Occupation: "Lineman", Nationality: "Pakistani", "Joining Date": "2025-01-15" },
     duplicateKey: (v) => `employee:${String(v.employeeCode || "").trim().toLowerCase()}`,
-    duplicateCheck: (v) => {
-      if (dbExists("SELECT id FROM employees WHERE LOWER(employee_code) = LOWER(?)", String(v.employeeCode))) return `Employee ID "${v.employeeCode}" already exists`;
-      if (v.iqamaNumber && dbExists("SELECT id FROM employees WHERE iqama_number = ?", String(v.iqamaNumber))) return `Iqama number "${v.iqamaNumber}" already belongs to another employee`;
+    duplicateCheck: async (v) => {
+      if (await dbExists("SELECT id FROM employees WHERE LOWER(employee_code) = LOWER(?)", String(v.employeeCode))) return `Employee ID "${v.employeeCode}" already exists`;
+      if (v.iqamaNumber && await dbExists("SELECT id FROM employees WHERE iqama_number = ?", String(v.iqamaNumber))) return `Iqama number "${v.iqamaNumber}" already belongs to another employee`;
       return null;
     },
-    insert: (v, ctx) => {
+    insert: async (v, ctx) => {
       const db = getDb(); const id = cuid(); const now = nowIso();
-      db.prepare(`INSERT INTO employees (id, employee_code, full_name, arabic_name, father_name, date_of_birth, nationality, company_id, project_id, occupation_id, status, joining_date, iqama_number, passport_number, border_number, visa_number, insurance_number, bank_name, account_number, iban, saudi_contact, home_contact, email, created_at, updated_at)
+      await db.prepare(`INSERT INTO employees (id, employee_code, full_name, arabic_name, father_name, date_of_birth, nationality, company_id, project_id, occupation_id, status, joining_date, iqama_number, passport_number, border_number, visa_number, insurance_number, bank_name, account_number, iban, saudi_contact, home_contact, email, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(id, v.employeeCode, v.fullName, v.arabicName || null, v.fatherName || null, v.dateOfBirth || null, v.nationality || null, v.company, v.project || null, v.occupation, v.status || "WORKING", v.joiningDate || null, v.iqamaNumber || null, v.passportNumber || null, v.borderNumber || null, v.visaNumber || null, v.insuranceNumber || null, v.bankName || null, v.accountNumber || null, v.iban || null, v.saudiContact || null, v.homeContact || null, v.email || null, now, now);
-      writeEmployeeHistory({ employeeId: id, eventType: "CREATED", summary: `Employee ${v.employeeCode} created by historical import`, newValue: { fullName: v.fullName }, actorId: ctx.actor.id });
+      await writeEmployeeHistory({ employeeId: id, eventType: "CREATED", summary: `Employee ${v.employeeCode} created by historical import`, newValue: { fullName: v.fullName }, actorId: ctx.actor.id });
       return { recordId: id, summary: `Created employee ${v.employeeCode} "${v.fullName}"` };
     },
   },
@@ -540,11 +540,11 @@ export const IMPORT_GROUPS: GroupDef[] = [
     example: { "Employee ID": "EMP-0001", "Document Type": "Iqama", "Document Number": "2345678901", "Expiry Date": "2027-01-20" },
     validate: (v) => v.issueDate && v.expiryDate && String(v.issueDate) > String(v.expiryDate) ? "Issue date must not be after expiry date" : null,
     duplicateKey: (v) => `empdoc:${v.employee}:${v.documentType}:${String(v.documentNumber || "").trim().toLowerCase()}`,
-    duplicateCheck: (v) => v.documentNumber && dbExists("SELECT id FROM employee_documents WHERE employee_id = ? AND document_type_id = ? AND document_number = ? AND is_active = 1", String(v.employee), String(v.documentType), String(v.documentNumber)) ? `An active document of this type with number "${v.documentNumber}" already exists for this employee` : null,
-    insert: (v, ctx) => {
+    duplicateCheck: async (v) => v.documentNumber && await dbExists("SELECT id FROM employee_documents WHERE employee_id = ? AND document_type_id = ? AND document_number = ? AND is_active = 1", String(v.employee), String(v.documentType), String(v.documentNumber)) ? `An active document of this type with number "${v.documentNumber}" already exists for this employee` : null,
+    insert: async (v, ctx) => {
       const db = getDb(); const id = cuid(); const now = nowIso();
-      db.prepare("UPDATE employee_documents SET is_active = 0, updated_at = ? WHERE employee_id = ? AND document_type_id = ? AND is_active = 1").run(now, v.employee, v.documentType);
-      db.prepare("INSERT INTO employee_documents (id, employee_id, document_type_id, document_number, issue_date, expiry_date, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)")
+      await db.prepare("UPDATE employee_documents SET is_active = 0, updated_at = ? WHERE employee_id = ? AND document_type_id = ? AND is_active = 1").run(now, v.employee, v.documentType);
+      await db.prepare("INSERT INTO employee_documents (id, employee_id, document_type_id, document_number, issue_date, expiry_date, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)")
         .run(id, v.employee, v.documentType, v.documentNumber || null, v.issueDate || null, v.expiryDate || null, now, now);
       return { recordId: id, summary: `Added document for employee ${v.employee}` };
     },
@@ -560,9 +560,9 @@ export const IMPORT_GROUPS: GroupDef[] = [
     example: { "Employee ID": "EMP-0001", "Base Salary (SAR)": "3000", "Effective From": "2025-01-15" },
     duplicateKey: (v) => `salary:${v.employee}`,
     duplicateCheck: null,
-    insert: (v, ctx) => {
-      const row = setSalaryProfile(String(v.employee), Number(v.baseSalary), v.effectiveFrom ? String(v.effectiveFrom) : null, ctx.actor.id);
-      writeEmployeeHistory({ employeeId: String(v.employee), eventType: "SALARY_CHANGE", summary: `Base salary set to SAR ${v.baseSalary} by historical import`, newValue: { baseSalary: v.baseSalary }, actorId: ctx.actor.id });
+    insert: async (v, ctx) => {
+      const row = await setSalaryProfile(String(v.employee), Number(v.baseSalary), v.effectiveFrom ? String(v.effectiveFrom) : null, ctx.actor.id);
+      await writeEmployeeHistory({ employeeId: String(v.employee), eventType: "SALARY_CHANGE", summary: `Base salary set to SAR ${v.baseSalary} by historical import`, newValue: { baseSalary: v.baseSalary }, actorId: ctx.actor.id });
       return { recordId: row.id, summary: `Set base salary SAR ${v.baseSalary} for employee ${v.employee}` };
     },
   },
@@ -581,10 +581,10 @@ export const IMPORT_GROUPS: GroupDef[] = [
     ],
     example: { "Employee ID": "EMP-0001", Date: "2026-11-02", Status: "Present", "Overtime Hours": "2" },
     duplicateKey: (v) => `att:${v.employee}:${v.workDate}:${String(v.project || "")}`,
-    duplicateCheck: (v) => dbExists("SELECT id FROM employee_attendance WHERE employee_id = ? AND work_date = ? AND COALESCE(project_id, '') = COALESCE(?, '')", String(v.employee), String(v.workDate), v.project ? String(v.project) : null) ? `Attendance already exists for this employee on ${v.workDate}` : null,
-    insert: (v, ctx) => {
+    duplicateCheck: async (v) => await dbExists("SELECT id FROM employee_attendance WHERE employee_id = ? AND work_date = ? AND COALESCE(project_id, '') = COALESCE(?, '')", String(v.employee), String(v.workDate), v.project ? String(v.project) : null) ? `Attendance already exists for this employee on ${v.workDate}` : null,
+    insert: async (v, ctx) => {
       const db = getDb(); const id = cuid(); const now = nowIso();
-      db.prepare(`INSERT INTO employee_attendance (id, employee_id, project_id, work_date, status, overtime_hours, friday_duty, watchman_duty, watchman_double, overtime_amount, friday_amount, watchman_amount, comment, entered_by_id, created_at, updated_at)
+      await db.prepare(`INSERT INTO employee_attendance (id, employee_id, project_id, work_date, status, overtime_hours, friday_duty, watchman_duty, watchman_double, overtime_amount, friday_amount, watchman_amount, comment, entered_by_id, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(id, v.employee, v.project || null, v.workDate, v.status, typeof v.overtimeHours === "number" ? v.overtimeHours : 0, v.fridayDuty ? 1 : 0, v.watchmanDuty ? 1 : 0, v.watchmanDouble ? 1 : 0, typeof v.overtimeAmount === "number" ? v.overtimeAmount : null, typeof v.fridayAmount === "number" ? v.fridayAmount : null, typeof v.watchmanAmount === "number" ? v.watchmanAmount : null, v.comment || null, ctx.actor.id, now, now);
       return { recordId: id, summary: `Attendance ${v.status} for ${v.employee} on ${v.workDate}` };
@@ -601,21 +601,21 @@ export const IMPORT_GROUPS: GroupDef[] = [
       F("allocation", "Petty Cash Allocation Reference", "allocation"),
     ],
     example: { "Employee ID": "EMP-0001", "Advance Date": "2026-11-05", "Amount (SAR)": "500", Reference: "ADV-PC-001" },
-    validate: (v) => {
+    validate: async (v) => {
       if (v.allocation) {
-        const bal = allocationBalance(String(v.allocation));
+        const bal = await allocationBalance(String(v.allocation));
         if (round2(Number(v.amount)) > bal.remaining) return `Advance SAR ${v.amount} exceeds the remaining petty-cash balance of SAR ${bal.remaining}`;
       }
       return null;
     },
     duplicateKey: (v) => `adv:${v.employee}:${v.advanceDate}:${v.amount}:${String(v.reference || "").trim().toLowerCase()}`,
-    duplicateCheck: (v) => v.reference && dbExists("SELECT id FROM employee_advances WHERE employee_id = ? AND reference = ?", String(v.employee), String(v.reference)) ? `An advance with reference "${v.reference}" already exists for this employee` : null,
-    insert: (v, ctx) => {
+    duplicateCheck: async (v) => v.reference && await dbExists("SELECT id FROM employee_advances WHERE employee_id = ? AND reference = ?", String(v.employee), String(v.reference)) ? `An advance with reference "${v.reference}" already exists for this employee` : null,
+    insert: async (v, ctx) => {
       const db = getDb(); const id = cuid(); const now = nowIso();
-      db.prepare(`INSERT INTO employee_advances (id, employee_id, advance_date, amount, reason, reference, recovered_amount, status, recovered_in_run_id, created_by_id, created_at, updated_at)
+      await db.prepare(`INSERT INTO employee_advances (id, employee_id, advance_date, amount, reason, reference, recovered_amount, status, recovered_in_run_id, created_by_id, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, 0, 'OPEN', NULL, ?, ?, ?)`)
         .run(id, v.employee, v.advanceDate, round2(Number(v.amount)), v.reason || null, v.reference || null, ctx.actor.id, now, now);
-      if (v.allocation) db.prepare("INSERT INTO petty_cash_advance_links (id, allocation_id, advance_id, created_at) VALUES (?, ?, ?, ?)").run(cuid(), v.allocation, id, now);
+      if (v.allocation) await db.prepare("INSERT INTO petty_cash_advance_links (id, allocation_id, advance_id, created_at) VALUES (?, ?, ?, ?)").run(cuid(), v.allocation, id, now);
       return { recordId: id, summary: `Advance SAR ${v.amount} for ${v.employee} on ${v.advanceDate}` };
     },
   },
@@ -632,9 +632,9 @@ export const IMPORT_GROUPS: GroupDef[] = [
     example: { "Employee ID": "EMP-0001", "Deduction Date": "2026-11-10", "Amount (SAR)": "150", Reason: "Early uniform issue" },
     duplicateKey: (v) => `ded:${v.employee}:${v.deductionDate}:${v.amount}:${String(v.deductionType || "")}`,
     duplicateCheck: null,
-    insert: (v, ctx) => {
+    insert: async (v, ctx) => {
       const db = getDb(); const id = cuid(); const now = nowIso();
-      db.prepare(`INSERT INTO employee_deductions (id, employee_id, deduction_type_id, deduction_date, amount, reason, reference, applied_in_run_id, created_by_id, created_at, updated_at)
+      await db.prepare(`INSERT INTO employee_deductions (id, employee_id, deduction_type_id, deduction_date, amount, reason, reference, applied_in_run_id, created_by_id, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`)
         .run(id, v.employee, v.deductionType || null, v.deductionDate, round2(Number(v.amount)), v.reason || null, v.reference || null, ctx.actor.id, now, now);
       return { recordId: id, summary: `Deduction SAR ${v.amount} for ${v.employee} on ${v.deductionDate}` };
@@ -652,10 +652,10 @@ export const IMPORT_GROUPS: GroupDef[] = [
     ],
     example: { Company: "TAICON", Foreman: "Ahmed Khan", "Allocation Date": "2026-11-01", "Allocated (SAR)": "5000", Reference: "PC-NOV-01" },
     duplicateKey: (v) => `pc:${v.company}:${String(v.foremanName || "").trim().toLowerCase()}:${v.allocationDate}:${v.amount}:${String(v.reference || "").trim().toLowerCase()}`,
-    duplicateCheck: (v) => v.reference && dbExists("SELECT id FROM petty_cash_allocations WHERE company_id = ? AND reference = ?", String(v.company), String(v.reference)) ? `A petty-cash allocation with reference "${v.reference}" already exists` : null,
-    insert: (v, ctx) => {
+    duplicateCheck: async (v) => v.reference && await dbExists("SELECT id FROM petty_cash_allocations WHERE company_id = ? AND reference = ?", String(v.company), String(v.reference)) ? `A petty-cash allocation with reference "${v.reference}" already exists` : null,
+    insert: async (v, ctx) => {
       const db = getDb(); const id = cuid(); const now = nowIso();
-      db.prepare(`INSERT INTO petty_cash_allocations (id, company_id, project_id, foreman_name, allocation_date, amount, reference, notes, attachment_file_id, created_by_id, created_at, updated_at)
+      await db.prepare(`INSERT INTO petty_cash_allocations (id, company_id, project_id, foreman_name, allocation_date, amount, reference, notes, attachment_file_id, created_by_id, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`)
         .run(id, v.company, v.project || null, v.foremanName, v.allocationDate, round2(Number(v.amount)), v.reference || null, v.notes || null, ctx.actor.id, now, now);
       return { recordId: id, summary: `Allocated petty cash SAR ${v.amount} to ${v.foremanName}` };
@@ -676,7 +676,7 @@ const EXPENSE_FIELDS: FieldDef[] = [
   STR("party", "Party"), STR("invoiceNo", "Invoice No"), STR("notes", "Notes"),
 ];
 function expenseValidate(isGAndA: boolean) {
-  return (v: Resolved): string | null => {
+  return async (v: Resolved): Promise<string | null> => {
     const vatErr = v.taxType === "VAT" ? vatCheck(v.baseAmount, v.vatRate, v.vatAmount, v.totalAmount) : null;
     if (vatErr) return vatErr;
     if (v.taxType === "NON_VAT" && typeof v.totalAmount === "number" && Math.abs(v.totalAmount - Number(v.baseAmount)) > 0.01) {
@@ -692,19 +692,19 @@ function expenseValidate(isGAndA: boolean) {
       party: v.party ? String(v.party) : null, invoiceNo: v.invoiceNo ? String(v.invoiceNo) : null,
       notes: v.notes ? String(v.notes) : null, receiptFileId: null,
     };
-    const err = validateExpenseInput(input);
+    const err = await validateExpenseInput(input);
     if (err) return err;
     if (input.pettyCashAllocationId) {
       const vat = vatAmounts(input.taxType, input.baseAmount, input.vatRate);
-      const room = checkPettyCashRoom(input.pettyCashAllocationId, vat.totalAmount);
+      const room = await checkPettyCashRoom(input.pettyCashAllocationId, vat.totalAmount);
       if (room) return room;
     }
     return null;
   };
 }
 function expenseInsert(isGAndA: boolean) {
-  return (v: Resolved, ctx: ImportCtx): { recordId: string; summary: string } => {
-    const row = insertExpense({
+  return async (v: Resolved, ctx: ImportCtx): Promise<{ recordId: string; summary: string }> => {
+    const row = await insertExpense({
       companyId: String(v.company), projectId: v.project ? String(v.project) : null,
       categoryId: isGAndA ? null : v.category ? String(v.category) : null,
       gaCategoryId: isGAndA ? (v.category ? String(v.category) : null) : null,
@@ -726,9 +726,9 @@ IMPORT_GROUPS.push(
     example: { Company: "TAICON", Category: "Diesel", "Expense Date": "2026-11-03", "Tax Type": "VAT", "Base Amount (SAR)": "1000", "VAT Rate %": "15", "Total Amount (SAR)": "1150", "Payment Method": "Petty Cash", "Petty Cash Allocation Reference": "PC-NOV-01" },
     validate: expenseValidate(false),
     duplicateKey: (v) => `exp:${v.company}:${v.expenseDate}:${v.category}:${v.totalAmount ?? v.baseAmount}:${String(v.invoiceNo || "").trim().toLowerCase()}`,
-    duplicateCheck: (v) => {
+    duplicateCheck: async (v) => {
       const total = typeof v.totalAmount === "number" ? v.totalAmount : round2(Number(v.baseAmount) * (v.taxType === "VAT" ? 1 + (typeof v.vatRate === "number" ? v.vatRate : 15) / 100 : 1));
-      return dbExists("SELECT id FROM expenses WHERE company_id = ? AND expense_date = ? AND category_id = ? AND total_amount = ? AND COALESCE(invoice_no, '') = COALESCE(?, '') AND is_g_and_a = 0",
+      return await dbExists("SELECT id FROM expenses WHERE company_id = ? AND expense_date = ? AND category_id = ? AND total_amount = ? AND COALESCE(invoice_no, '') = COALESCE(?, '') AND is_g_and_a = 0",
         String(v.company), String(v.expenseDate), String(v.category), total, v.invoiceNo ? String(v.invoiceNo) : null)
         ? "An identical project expense already exists for this date, category and total" : null;
     },
@@ -764,10 +764,10 @@ IMPORT_GROUPS.push(
     ],
     example: { Company: "TAICON", "Vendor Name": "Hail Heavy Equipment Rental", "Contact Person": "Khalid" },
     duplicateKey: (v) => `vendor:${v.company}:${String(v.name || "").trim().toLowerCase()}`,
-    duplicateCheck: (v) => dbExists("SELECT id FROM vendors WHERE company_id = ? AND LOWER(name) = LOWER(?)", String(v.company), String(v.name)) ? `Vendor "${v.name}" already exists for this company` : null,
-    insert: (v, ctx) => {
+    duplicateCheck: async (v) => await dbExists("SELECT id FROM vendors WHERE company_id = ? AND LOWER(name) = LOWER(?)", String(v.company), String(v.name)) ? `Vendor "${v.name}" already exists for this company` : null,
+    insert: async (v, ctx) => {
       const db = getDb(); const id = cuid(); const now = nowIso();
-      db.prepare("INSERT INTO vendors (id, company_id, name, contact_person, phone, email, address, notes, is_active, created_by_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)")
+      await db.prepare("INSERT INTO vendors (id, company_id, name, contact_person, phone, email, address, notes, is_active, created_by_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)")
         .run(id, v.company, v.name, v.contactPerson || null, v.phone || null, v.email || null, v.address || null, v.notes || null, ctx.actor.id, now, now);
       return { recordId: id, summary: `Registered vendor ${v.name}` };
     },
@@ -809,17 +809,17 @@ IMPORT_GROUPS.push(
       return null;
     },
     duplicateKey: (v) => `eq:${String(v.registrationNo || v.equipmentCode || "").trim().toLowerCase()}`,
-    duplicateCheck: (v) => {
-      if (v.registrationNo && dbExists("SELECT id FROM equipment WHERE registration_no = ?", String(v.registrationNo))) return `Registration no. "${v.registrationNo}" already exists`;
-      if (v.equipmentCode && dbExists("SELECT id FROM equipment WHERE equipment_code = ?", String(v.equipmentCode))) return `Equipment code "${v.equipmentCode}" already exists`;
+    duplicateCheck: async (v) => {
+      if (v.registrationNo && await dbExists("SELECT id FROM equipment WHERE registration_no = ?", String(v.registrationNo))) return `Registration no. "${v.registrationNo}" already exists`;
+      if (v.equipmentCode && await dbExists("SELECT id FROM equipment WHERE equipment_code = ?", String(v.equipmentCode))) return `Equipment code "${v.equipmentCode}" already exists`;
       return null;
     },
-    insert: (v, ctx) => {
+    insert: async (v, ctx) => {
       const db = getDb(); const id = cuid(); const now = nowIso();
-      db.prepare(`INSERT INTO equipment (id, equipment_code, company_id, project_id, vendor_id, ownership, type_id, registration_no, capacity, make, model, operator_name, operator_contact, operator_iqama, operator_licence_no, operator_licence_expiry, rate_basis, monthly_rate, daily_rate, internal_monthly_cost, vat_rate, external_rental, is_active, created_by_id, created_at, updated_at)
+      await db.prepare(`INSERT INTO equipment (id, equipment_code, company_id, project_id, vendor_id, ownership, type_id, registration_no, capacity, make, model, operator_name, operator_contact, operator_iqama, operator_licence_no, operator_licence_expiry, rate_basis, monthly_rate, daily_rate, internal_monthly_cost, vat_rate, external_rental, is_active, created_by_id, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?, ?)`)
         .run(id, v.equipmentCode, v.company, v.project || null, v.vendor || null, v.ownership, v.type, v.registrationNo || null, v.capacity || null, v.make || null, v.model || null, v.operatorName || null, v.operatorContact || null, v.operatorIqama || null, v.operatorLicenceNo || null, v.operatorLicenceExpiry || null, v.rateBasis || "MONTHLY", typeof v.monthlyRate === "number" ? v.monthlyRate : null, typeof v.dailyRate === "number" ? v.dailyRate : null, typeof v.internalMonthlyCost === "number" ? v.internalMonthlyCost : null, typeof v.vatRate === "number" ? v.vatRate : (v.ownership === "RENTAL" ? 15 : null), ctx.actor.id, now, now);
-      db.prepare("INSERT INTO equipment_allocations (id, equipment_id, project_id, allocated_from, allocated_to, notes, created_by_id, created_at) VALUES (?, ?, ?, ?, NULL, 'Registered', ?, ?)")
+      await db.prepare("INSERT INTO equipment_allocations (id, equipment_id, project_id, allocated_from, allocated_to, notes, created_by_id, created_at) VALUES (?, ?, ?, ?, NULL, 'Registered', ?, ?)")
         .run(cuid(), id, v.project || null, v.allocatedFrom || now.slice(0, 10), ctx.actor.id, now);
       return { recordId: id, summary: `Registered ${v.ownership === "RENTAL" ? "rented" : "company-owned"} equipment ${v.equipmentCode}` };
     },
@@ -836,10 +836,10 @@ IMPORT_GROUPS.push(
     ],
     example: { "Equipment Code": "EQ-0001", Date: "2026-11-02", Status: "Working" },
     duplicateKey: (v) => `eqatt:${v.equipment}:${v.workDate}:${String(v.project || "")}`,
-    duplicateCheck: (v) => dbExists("SELECT id FROM equipment_attendance WHERE equipment_id = ? AND work_date = ? AND COALESCE(project_id, '') = COALESCE(?, '')", String(v.equipment), String(v.workDate), v.project ? String(v.project) : null) ? `Equipment attendance already exists for this equipment on ${v.workDate}` : null,
-    insert: (v, ctx) => {
+    duplicateCheck: async (v) => await dbExists("SELECT id FROM equipment_attendance WHERE equipment_id = ? AND work_date = ? AND COALESCE(project_id, '') = COALESCE(?, '')", String(v.equipment), String(v.workDate), v.project ? String(v.project) : null) ? `Equipment attendance already exists for this equipment on ${v.workDate}` : null,
+    insert: async (v, ctx) => {
       const db = getDb(); const id = cuid(); const now = nowIso();
-      db.prepare("INSERT INTO equipment_attendance (id, equipment_id, project_id, work_date, status_id, comment, entered_by_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      await db.prepare("INSERT INTO equipment_attendance (id, equipment_id, project_id, work_date, status_id, comment, entered_by_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .run(id, v.equipment, v.project || null, v.workDate, v.status, v.comment || null, ctx.actor.id, now, now);
       return { recordId: id, summary: `Equipment attendance for ${v.equipment} on ${v.workDate}` };
     },
@@ -861,10 +861,10 @@ IMPORT_GROUPS.push(
     ],
     example: { Vendor: "Hail Heavy Equipment Rental", "Deduction Date": "2026-11-04", "Amount (SAR)": "4000", Reason: "Tyre repair", Reference: "DED-001" },
     duplicateKey: (v) => `vded:${v.vendor}:${v.deductionDate}:${v.amount}:${String(v.reference || "").trim().toLowerCase()}`,
-    duplicateCheck: (v) => v.reference && dbExists("SELECT id FROM vendor_deductions WHERE vendor_id = ? AND reference = ?", String(v.vendor), String(v.reference)) ? `A vendor deduction with reference "${v.reference}" already exists` : null,
-    insert: (v, ctx) => {
+    duplicateCheck: async (v) => v.reference && await dbExists("SELECT id FROM vendor_deductions WHERE vendor_id = ? AND reference = ?", String(v.vendor), String(v.reference)) ? `A vendor deduction with reference "${v.reference}" already exists` : null,
+    insert: async (v, ctx) => {
       const db = getDb(); const id = cuid(); const now = nowIso();
-      db.prepare(`INSERT INTO vendor_deductions (id, vendor_id, equipment_id, deduction_date, amount, applied_amount, reason, reference, status, cancel_reason, created_by_id, created_at, updated_at)
+      await db.prepare(`INSERT INTO vendor_deductions (id, vendor_id, equipment_id, deduction_date, amount, applied_amount, reason, reference, status, cancel_reason, created_by_id, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, NULL, ?, ?, ?)`)
         .run(id, v.vendor, v.equipment || null, v.deductionDate, round2(Number(v.amount)), v.reason || null, v.reference || null, v.status || "RECORDED", ctx.actor.id, now, now);
       return { recordId: id, summary: `Vendor deduction SAR ${v.amount} for ${v.vendor}` };
@@ -882,10 +882,10 @@ IMPORT_GROUPS.push(
     ],
     example: { Vendor: "Hail Heavy Equipment Rental", "Advance Date": "2026-11-01", "Amount (SAR)": "2000", Reference: "VADV-001" },
     duplicateKey: (v) => `vadv:${v.vendor}:${v.advanceDate}:${v.amount}:${String(v.reference || "").trim().toLowerCase()}`,
-    duplicateCheck: (v) => v.reference && dbExists("SELECT id FROM vendor_advances WHERE vendor_id = ? AND reference = ?", String(v.vendor), String(v.reference)) ? `A vendor advance with reference "${v.reference}" already exists` : null,
-    insert: (v, ctx) => {
+    duplicateCheck: async (v) => v.reference && await dbExists("SELECT id FROM vendor_advances WHERE vendor_id = ? AND reference = ?", String(v.vendor), String(v.reference)) ? `A vendor advance with reference "${v.reference}" already exists` : null,
+    insert: async (v, ctx) => {
       const db = getDb(); const id = cuid(); const now = nowIso();
-      db.prepare(`INSERT INTO vendor_advances (id, vendor_id, advance_date, amount, reason, reference, applied_in_month, created_by_id, created_at, updated_at)
+      await db.prepare(`INSERT INTO vendor_advances (id, vendor_id, advance_date, amount, reason, reference, applied_in_month, created_by_id, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(id, v.vendor, v.advanceDate, round2(Number(v.amount)), v.reason || null, v.reference || null, v.appliedInMonth || null, ctx.actor.id, now, now);
       return { recordId: id, summary: `Vendor advance SAR ${v.amount} to ${v.vendor}` };
@@ -905,13 +905,13 @@ IMPORT_GROUPS.push(
     example: { Vendor: "Hail Heavy Equipment Rental", Month: "2026-11", "Payment Date": "2026-11-30", "Amount (SAR)": "51000", "Payment Method": "Bank Transfer" },
     duplicateKey: (v) => `vpay:${v.vendor}:${v.month}:${v.paymentDate}:${v.amount}`,
     duplicateCheck: null,
-    insert: (v, ctx) => {
+    insert: async (v, ctx) => {
       const db = getDb(); const id = cuid(); const now = nowIso();
-      db.prepare(`INSERT INTO vendor_payments (id, vendor_id, month, payment_date, amount, payment_method_id, reference, notes, created_by_id, created_at, updated_at)
+      await db.prepare(`INSERT INTO vendor_payments (id, vendor_id, month, payment_date, amount, payment_method_id, reference, notes, created_by_id, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(id, v.vendor, v.month, v.paymentDate, round2(Number(v.amount)), v.paymentMethod, v.reference || null, v.notes || null, ctx.actor.id, now, now);
       const { end } = monthRange(String(v.month));
-      db.prepare("UPDATE vendor_advances SET applied_in_month = ?, updated_at = ? WHERE vendor_id = ? AND advance_date <= ? AND (applied_in_month IS NULL OR applied_in_month = ?)")
+      await db.prepare("UPDATE vendor_advances SET applied_in_month = ?, updated_at = ? WHERE vendor_id = ? AND advance_date <= ? AND (applied_in_month IS NULL OR applied_in_month = ?)")
         .run(v.month, now, v.vendor, end, v.month);
       return { recordId: id, summary: `Vendor payment SAR ${v.amount} to ${v.vendor} for ${v.month}` };
     },
@@ -932,15 +932,15 @@ IMPORT_GROUPS.push(
     ],
     example: { Company: "TAICON", Item: "Work Uniform", Category: "PPE", Unit: "Piece", "Minimum Stock": "10", "Re-issue Interval (Days)": "180", Variants: "S; M; L" },
     duplicateKey: (v) => `item:${v.company}:${String(v.name || "").trim().toLowerCase()}`,
-    duplicateCheck: (v) => dbExists("SELECT id FROM inventory_items WHERE company_id = ? AND LOWER(name) = LOWER(?)", String(v.company), String(v.name)) ? `Inventory item "${v.name}" already exists for this company` : null,
-    insert: (v, ctx) => {
+    duplicateCheck: async (v) => await dbExists("SELECT id FROM inventory_items WHERE company_id = ? AND LOWER(name) = LOWER(?)", String(v.company), String(v.name)) ? `Inventory item "${v.name}" already exists for this company` : null,
+    insert: async (v, ctx) => {
       const db = getDb(); const id = cuid(); const now = nowIso();
-      db.prepare(`INSERT INTO inventory_items (id, company_id, name, category_id, unit_id, description, min_stock, reissue_interval_days, is_active, created_by_id, created_at, updated_at)
+      await db.prepare(`INSERT INTO inventory_items (id, company_id, name, category_id, unit_id, description, min_stock, reissue_interval_days, is_active, created_by_id, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`)
         .run(id, v.company, v.name, v.category, v.unit, v.description || null, typeof v.minStock === "number" ? v.minStock : 0, typeof v.reissueIntervalDays === "number" ? v.reissueIntervalDays : null, ctx.actor.id, now, now);
       const variants = String(v.variants || "").split(";").map((s) => s.trim()).filter(Boolean);
       for (const label of [...new Set(variants)]) {
-        db.prepare("INSERT OR IGNORE INTO item_variants (id, item_id, label, is_active, created_by_id, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?, ?)")
+        await db.prepare("INSERT OR IGNORE INTO item_variants (id, item_id, label, is_active, created_by_id, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?, ?)")
           .run(cuid(), id, label, ctx.actor.id, now, now);
       }
       return { recordId: id, summary: `Added inventory item ${v.name}` };
@@ -956,10 +956,10 @@ IMPORT_GROUPS.push(
     ],
     example: { Company: "TAICON", "Store Name": "Hail Store", Location: "Hail site" },
     duplicateKey: (v) => `store:${v.company}:${String(v.name || "").trim().toLowerCase()}`,
-    duplicateCheck: (v) => dbExists("SELECT id FROM inventory_stores WHERE company_id = ? AND LOWER(name) = LOWER(?)", String(v.company), String(v.name)) ? `Store "${v.name}" already exists for this company` : null,
-    insert: (v, ctx) => {
+    duplicateCheck: async (v) => await dbExists("SELECT id FROM inventory_stores WHERE company_id = ? AND LOWER(name) = LOWER(?)", String(v.company), String(v.name)) ? `Store "${v.name}" already exists for this company` : null,
+    insert: async (v, ctx) => {
       const db = getDb(); const id = cuid(); const now = nowIso();
-      db.prepare("INSERT INTO inventory_stores (id, company_id, project_id, name, location, is_active, created_by_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)")
+      await db.prepare("INSERT INTO inventory_stores (id, company_id, project_id, name, location, is_active, created_by_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)")
         .run(id, v.company, v.project || null, v.name, v.location || null, ctx.actor.id, now, now);
       return { recordId: id, summary: `Added store ${v.name}` };
     },
@@ -982,13 +982,13 @@ IMPORT_GROUPS.push(
       STR("reference", "Reference"), STR("remarks", "Remarks"),
     ],
     example: { Store: "Hail Store", Item: "Work Uniform", Variant: "L", "Receipt Date": "2026-11-02", Quantity: "20", "Unit Cost (SAR)": "250", "Tax Type": "VAT", "VAT Rate %": "15", "Expense Category": "Safety", "Payment Method": "Bank Transfer" },
-    validate: (v) => {
+    validate: async (v) => {
       const total = round2(Number(v.quantity) * Number(v.unitCost));
       const vatErr = v.taxType === "VAT" ? vatCheck(total, v.vatRate, undefined, undefined) : null;
       if (vatErr) return vatErr;
-      const variant = v.variant ? variantByLabel(String(v.item), String(v.variant)) : undefined;
+      const variant = v.variant ? await variantByLabel(String(v.item), String(v.variant)) : undefined;
       if (v.variant && !variant) return `Variant "${v.variant}" does not exist for item "${v.item}" — import the item with its variants first`;
-      const err = validateReceiptInput({
+      const err = await validateReceiptInput({
         storeId: String(v.store), itemId: String(v.item), variantId: variant?.id ?? null,
         receiptDate: String(v.receiptDate), quantity: Number(v.quantity), unitCost: Number(v.unitCost),
         taxType: v.taxType as "VAT" | "NON_VAT", vatRate: typeof v.vatRate === "number" ? v.vatRate : null,
@@ -999,9 +999,9 @@ IMPORT_GROUPS.push(
     },
     duplicateKey: (v) => `receipt:${v.store}:${v.item}:${v.receiptDate}:${v.quantity}:${String(v.reference || "").trim().toLowerCase()}`,
     duplicateCheck: null,
-    insert: (v, ctx) => {
-      const variant = v.variant ? variantByLabel(String(v.item), String(v.variant)) : undefined;
-      const { receipt, expense } = insertReceipt({
+    insert: async (v, ctx) => {
+      const variant = v.variant ? await variantByLabel(String(v.item), String(v.variant)) : undefined;
+      const { receipt, expense } = await insertReceipt({
         storeId: String(v.store), itemId: String(v.item), variantId: variant?.id ?? null,
         receiptDate: String(v.receiptDate), quantity: Number(v.quantity), unitCost: Number(v.unitCost),
         taxType: v.taxType as "VAT" | "NON_VAT", vatRate: typeof v.vatRate === "number" ? v.vatRate : null,
@@ -1028,10 +1028,10 @@ IMPORT_GROUPS.push(
       LBL("deductionType", "Deduction Type", "DEDUCTION_TYPE"),
     ],
     example: { "Employee ID": "EMP-0001", Store: "Hail Store", Item: "Work Uniform", Variant: "L", "Issue Date": "2026-11-05", Quantity: "1" },
-    validate: (v) => {
-      const variant = v.variant ? variantByLabel(String(v.item), String(v.variant)) : undefined;
+    validate: async (v) => {
+      const variant = v.variant ? await variantByLabel(String(v.item), String(v.variant)) : undefined;
       if (v.variant && !variant) return `Variant "${v.variant}" does not exist for this item`;
-      const err = validateIssueInput({
+      const err = await validateIssueInput({
         employeeId: String(v.employee), storeId: String(v.store), itemId: String(v.item), variantId: variant?.id ?? null,
         issueDate: String(v.issueDate), quantity: Number(v.quantity), remarks: v.remarks ? String(v.remarks) : null,
         approved: !!v.approved, approvalNote: v.approvalNote ? String(v.approvalNote) : null,
@@ -1039,18 +1039,18 @@ IMPORT_GROUPS.push(
         deductionTypeId: v.deductionType ? String(v.deductionType) : null,
       });
       if (err) return err;
-      const bal = stockBalance(String(v.store), String(v.item), variant?.id ?? null);
+      const bal = await stockBalance(String(v.store), String(v.item), variant?.id ?? null);
       if (Number(v.quantity) > bal.balance) return `Not enough stock: ${bal.balance} on hand in ${v.store}, issue asks for ${v.quantity}`;
-      const early = checkEarlyIssue(String(v.employee), String(v.item), String(v.issueDate));
+      const early = await checkEarlyIssue(String(v.employee), String(v.item), String(v.issueDate));
       if (early.early && !v.approved) return `Early issue: last issued ${early.lastIssueDate}, next due ${early.earliestNextDate} — set Approved = Yes to import it`;
       return null;
     },
     duplicateKey: (v) => `issue:${v.employee}:${v.item}:${v.issueDate}:${v.quantity}`,
     duplicateCheck: null,
-    insert: (v, ctx) => {
-      const variant = v.variant ? variantByLabel(String(v.item), String(v.variant)) : undefined;
-      const early = checkEarlyIssue(String(v.employee), String(v.item), String(v.issueDate));
-      const row = insertIssue({
+    insert: async (v, ctx) => {
+      const variant = v.variant ? await variantByLabel(String(v.item), String(v.variant)) : undefined;
+      const early = await checkEarlyIssue(String(v.employee), String(v.item), String(v.issueDate));
+      const row = await insertIssue({
         employeeId: String(v.employee), storeId: String(v.store), itemId: String(v.item), variantId: variant?.id ?? null,
         issueDate: String(v.issueDate), quantity: Number(v.quantity), remarks: v.remarks ? String(v.remarks) : null,
         approved: !!v.approved, approvalNote: v.approvalNote ? String(v.approvalNote) : null,
@@ -1077,24 +1077,24 @@ IMPORT_GROUPS.push(
       STR("remarks", "Remarks"),
     ],
     example: { "Employee ID": "EMP-0001", Store: "Hail Store", Item: "Work Uniform", Variant: "L", "Return Date": "2026-11-20", Quantity: "1", Condition: "Good" },
-    validate: (v) => {
-      const variant = v.variant ? variantByLabel(String(v.item), String(v.variant)) : undefined;
+    validate: async (v) => {
+      const variant = v.variant ? await variantByLabel(String(v.item), String(v.variant)) : undefined;
       if (v.variant && !variant) return `Variant "${v.variant}" does not exist for this item`;
-      const err = validateReturnInput({
+      const err = await validateReturnInput({
         employeeId: String(v.employee), storeId: String(v.store), itemId: String(v.item), variantId: variant?.id ?? null,
         returnDate: String(v.returnDate), quantity: Number(v.quantity), condition: v.condition as "GOOD" | "DAMAGED",
         remarks: v.remarks ? String(v.remarks) : null,
       });
       if (err) return err;
-      const held = holdingFor(String(v.employee), String(v.item), variant?.id ?? null);
+      const held = await holdingFor(String(v.employee), String(v.item), variant?.id ?? null);
       if (Number(v.quantity) > held) return `Employee holds ${held} of this item, return asks for ${v.quantity}`;
       return null;
     },
     duplicateKey: (v) => `return:${v.employee}:${v.item}:${v.returnDate}:${v.quantity}:${v.condition}`,
     duplicateCheck: null,
-    insert: (v, ctx) => {
-      const variant = v.variant ? variantByLabel(String(v.item), String(v.variant)) : undefined;
-      const row = insertReturn({
+    insert: async (v, ctx) => {
+      const variant = v.variant ? await variantByLabel(String(v.item), String(v.variant)) : undefined;
+      const row = await insertReturn({
         employeeId: String(v.employee), storeId: String(v.store), itemId: String(v.item), variantId: variant?.id ?? null,
         returnDate: String(v.returnDate), quantity: Number(v.quantity), condition: v.condition as "GOOD" | "DAMAGED",
         remarks: v.remarks ? String(v.remarks) : null,
@@ -1115,19 +1115,19 @@ IMPORT_GROUPS.push(
       STR("reason", "Reason", { required: true, example: "Damaged in store" }),
     ],
     example: { Store: "Hail Store", Item: "Work Uniform", "Adjustment Date": "2026-11-15", Quantity: "-1", Reason: "Damaged in store" },
-    validate: (v) => {
-      const variant = v.variant ? variantByLabel(String(v.item), String(v.variant)) : undefined;
+    validate: async (v) => {
+      const variant = v.variant ? await variantByLabel(String(v.item), String(v.variant)) : undefined;
       if (v.variant && !variant) return `Variant "${v.variant}" does not exist for this item`;
-      return validateAdjustmentInput({
+      return await validateAdjustmentInput({
         storeId: String(v.store), itemId: String(v.item), variantId: variant?.id ?? null,
         adjustmentDate: String(v.adjustmentDate), quantity: Number(v.quantity), reason: String(v.reason),
       });
     },
     duplicateKey: (v) => `adj:${v.store}:${v.item}:${v.adjustmentDate}:${v.quantity}:${String(v.reason || "").trim().toLowerCase()}`,
     duplicateCheck: null,
-    insert: (v, ctx) => {
-      const variant = v.variant ? variantByLabel(String(v.item), String(v.variant)) : undefined;
-      const row = insertAdjustment({
+    insert: async (v, ctx) => {
+      const variant = v.variant ? await variantByLabel(String(v.item), String(v.variant)) : undefined;
+      const row = await insertAdjustment({
         storeId: String(v.store), itemId: String(v.item), variantId: variant?.id ?? null,
         adjustmentDate: String(v.adjustmentDate), quantity: Number(v.quantity), reason: String(v.reason),
       }, ctx.actor.id);
@@ -1152,29 +1152,29 @@ IMPORT_GROUPS.push(
       NUM("weight3", "Planned Weight 3 (t)"),
     ],
     example: { Company: "TAICON", Reference: "T-421", "Structure Type": "Tower", "Total Weight (t)": "32", "Work Component 1": "Base Erection", "Planned Weight 1 (t)": "12" },
-    validate: (v) => {
+    validate: async (v) => {
       const comps = [1, 2, 3].filter((i) => v[`component${i}`]).map((i) => ({
         componentId: String(v[`component${i}`]),
         plannedWeight: typeof v[`weight${i}`] === "number" ? v[`weight${i}`] as number : null,
       }));
       if (comps.length === 0) return "At least one work component is required";
-      const { error } = resolveComponents(comps);
+      const { error } = await resolveComponents(comps);
       if (error) return error;
-      return validateStructureInput({
+      return await validateStructureInput({
         reference: String(v.reference), typeId: String(v.type), companyId: String(v.company),
         projectId: v.project ? String(v.project) : null, location: v.location ? String(v.location) : null,
         totalWeight: Number(v.totalWeight), components: comps,
       });
     },
     duplicateKey: (v) => `struct:${v.company}:${String(v.reference || "").trim().toLowerCase()}`,
-    duplicateCheck: (v) => dbExists("SELECT id FROM structures WHERE company_id = ? AND LOWER(reference) = LOWER(?)", String(v.company), String(v.reference)) ? `A structure with reference "${v.reference}" already exists for this company` : null,
-    insert: (v, ctx) => {
+    duplicateCheck: async (v) => await dbExists("SELECT id FROM structures WHERE company_id = ? AND LOWER(reference) = LOWER(?)", String(v.company), String(v.reference)) ? `A structure with reference "${v.reference}" already exists for this company` : null,
+    insert: async (v, ctx) => {
       const comps = [1, 2, 3].filter((i) => v[`component${i}`]).map((i) => ({
         componentId: String(v[`component${i}`]),
         plannedWeight: typeof v[`weight${i}`] === "number" ? v[`weight${i}`] as number : null,
       }));
-      const { resolved } = resolveComponents(comps);
-      const row = insertStructure({
+      const { resolved } = await resolveComponents(comps);
+      const row = await insertStructure({
         reference: String(v.reference), typeId: String(v.type), companyId: String(v.company),
         projectId: v.project ? String(v.project) : null, location: v.location ? String(v.location) : null,
         totalWeight: Number(v.totalWeight), components: comps,
@@ -1194,15 +1194,15 @@ IMPORT_GROUPS.push(
       STR("note", "Note"),
     ],
     example: { Structure: "Tower 124", "Work Component": "Base Erection", "Progress Date": "2026-11-10", Status: "Complete" },
-    validate: (v) => validateProgressInput({
+    validate: async (v) => await validateProgressInput({
       structureId: String(v.structure), componentId: v.component ? String(v.component) : null,
       progressDate: String(v.progressDate), status: v.status as "NOT_STARTED" | "PARTIALLY_COMPLETE" | "COMPLETE",
       note: v.note ? String(v.note) : null,
     }),
     duplicateKey: (v) => `prog:${v.structure}:${String(v.component || "")}:${v.progressDate}:${v.status}`,
     duplicateCheck: null,
-    insert: (v, ctx) => {
-      const row = insertProgressEntry({
+    insert: async (v, ctx) => {
+      const row = await insertProgressEntry({
         structureId: String(v.structure), componentId: v.component ? String(v.component) : null,
         progressDate: String(v.progressDate), status: v.status as "NOT_STARTED" | "PARTIALLY_COMPLETE" | "COMPLETE",
         note: v.note ? String(v.note) : null,
@@ -1222,16 +1222,16 @@ IMPORT_GROUPS.push(
       STR("description", "Description"), STR("reference", "Reference"),
     ],
     example: { Structure: "Tower 124", "Claim Date": "2026-11-09", "Amount (SAR)": "25000", Reference: "CLM-001" },
-    validate: (v) => validateClaimInput({
+    validate: async (v) => await validateClaimInput({
       structureId: String(v.structure), componentId: v.component ? String(v.component) : null,
       claimDate: String(v.claimDate), amount: Number(v.amount),
       description: v.description ? String(v.description) : null, reference: v.reference ? String(v.reference) : null,
       attachmentFileId: null,
     }),
     duplicateKey: (v) => `claim:${v.structure}:${v.claimDate}:${v.amount}:${String(v.reference || "").trim().toLowerCase()}`,
-    duplicateCheck: (v) => v.reference && dbExists("SELECT id FROM structure_claims WHERE structure_id = ? AND reference = ?", String(v.structure), String(v.reference)) ? `A claim with reference "${v.reference}" already exists for this structure` : null,
-    insert: (v, ctx) => {
-      const row = insertClaim({
+    duplicateCheck: async (v) => v.reference && await dbExists("SELECT id FROM structure_claims WHERE structure_id = ? AND reference = ?", String(v.structure), String(v.reference)) ? `A claim with reference "${v.reference}" already exists for this structure` : null,
+    insert: async (v, ctx) => {
+      const row = await insertClaim({
         structureId: String(v.structure), componentId: v.component ? String(v.component) : null,
         claimDate: String(v.claimDate), amount: Number(v.amount),
         description: v.description ? String(v.description) : null, reference: v.reference ? String(v.reference) : null,
@@ -1251,10 +1251,10 @@ IMPORT_GROUPS.push(
     ],
     example: { Company: "TAICON", Category: "Diesel", Month: "2026-11", "Budget (SAR)": "1000" },
     duplicateKey: (v) => `budget:${v.company}:${String(v.project || "")}:${v.category}:${v.month}`,
-    duplicateCheck: (v) => dbExists("SELECT id FROM budgets WHERE company_id = ? AND COALESCE(project_id, '') = COALESCE(?, '') AND category_id = ? AND month = ?", String(v.company), v.project ? String(v.project) : null, String(v.category), String(v.month)) ? `A budget already exists for this category and month` : null,
-    insert: (v, ctx) => {
+    duplicateCheck: async (v) => await dbExists("SELECT id FROM budgets WHERE company_id = ? AND COALESCE(project_id, '') = COALESCE(?, '') AND category_id = ? AND month = ?", String(v.company), v.project ? String(v.project) : null, String(v.category), String(v.month)) ? `A budget already exists for this category and month` : null,
+    insert: async (v, ctx) => {
       const db = getDb(); const id = cuid(); const now = nowIso();
-      db.prepare("INSERT INTO budgets (id, company_id, project_id, category_id, month, amount, created_by_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      await db.prepare("INSERT INTO budgets (id, company_id, project_id, category_id, month, amount, created_by_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .run(id, v.company, v.project || null, v.category, v.month, round2(Number(v.amount)), ctx.actor.id, now, now);
       return { recordId: id, summary: `Budget SAR ${v.amount} for ${v.month}` };
     },
@@ -1277,9 +1277,9 @@ IMPORT_GROUPS.push(
     example: { Company: "TAICON", Direction: "Money In", Category: "Other approved project income", "Amount (SAR)": "5000", "Entry Date": "2026-11-12" },
     duplicateKey: (v) => `manual:${v.company}:${v.entryDate}:${v.direction}:${String(v.category || "").trim().toLowerCase()}:${v.amount}:${String(v.reference || "").trim().toLowerCase()}`,
     duplicateCheck: null,
-    insert: (v, ctx) => {
+    insert: async (v, ctx) => {
       const db = getDb(); const id = cuid(); const now = nowIso();
-      db.prepare(`INSERT INTO manual_ledger_entries (id, company_id, project_id, direction, category, amount, entry_date, party, reference, payment_method_id, notes, created_by_id, created_at, updated_at)
+      await db.prepare(`INSERT INTO manual_ledger_entries (id, company_id, project_id, direction, category, amount, entry_date, party, reference, payment_method_id, notes, created_by_id, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(id, v.company, v.project || null, v.direction, v.category, round2(Number(v.amount)), v.entryDate, v.party || null, v.reference || null, v.paymentMethod || null, v.notes || null, ctx.actor.id, now, now);
       return { recordId: id, summary: `Manual ledger entry ${v.direction} SAR ${v.amount} on ${v.entryDate}` };
@@ -1301,12 +1301,12 @@ IMPORT_GROUPS.push(
     validate: (v) => v.rentalFrom && v.rentalTo && String(v.rentalFrom) > String(v.rentalTo) ? "Rental From must not be after Rental To" : null,
     duplicateKey: (v) => `extrent:${v.equipment}:${v.rentalFrom}:${v.amount}`,
     duplicateCheck: null,
-    insert: (v, ctx) => {
+    insert: async (v, ctx) => {
       const db = getDb(); const id = cuid(); const now = nowIso();
-      db.prepare(`INSERT INTO external_rental_income (id, equipment_id, rental_from, rental_to, amount, renter, reference, payment_method_id, notes, created_by_id, created_at, updated_at)
+      await db.prepare(`INSERT INTO external_rental_income (id, equipment_id, rental_from, rental_to, amount, renter, reference, payment_method_id, notes, created_by_id, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(id, v.equipment, v.rentalFrom, v.rentalTo, round2(Number(v.amount)), v.renter || null, v.reference || null, v.paymentMethod || null, v.notes || null, ctx.actor.id, now, now);
-      db.prepare("UPDATE equipment SET external_rental = 1, updated_at = ? WHERE id = ?").run(now, v.equipment);
+      await db.prepare("UPDATE equipment SET external_rental = 1, updated_at = ? WHERE id = ?").run(now, v.equipment);
       return { recordId: id, summary: `External rental income SAR ${v.amount} for ${v.equipment}` };
     },
   },
@@ -1321,9 +1321,9 @@ IMPORT_GROUPS.push(
     example: { Company: "TAICON", "Document Type": "CR", "Document Number": "1010123456", "Expiry Date": "2027-06-01" },
     validate: (v) => v.issueDate && v.expiryDate && String(v.issueDate) > String(v.expiryDate) ? "Issue date must not be after expiry date" : null,
     duplicateKey: (v) => `compdoc:${v.company}:${v.documentType}:${String(v.documentNumber || "").trim().toLowerCase()}`,
-    duplicateCheck: (v) => v.documentNumber && dbExists("SELECT id FROM company_documents WHERE company_id = ? AND document_type_id = ? AND document_number = ? AND is_active = 1", String(v.company), String(v.documentType), String(v.documentNumber)) ? `An active company document of this type with number "${v.documentNumber}" already exists` : null,
-    insert: (v, ctx) => {
-      const row = insertCompanyDocument({
+    duplicateCheck: async (v) => v.documentNumber && await dbExists("SELECT id FROM company_documents WHERE company_id = ? AND document_type_id = ? AND document_number = ? AND is_active = 1", String(v.company), String(v.documentType), String(v.documentNumber)) ? `An active company document of this type with number "${v.documentNumber}" already exists` : null,
+    insert: async (v, ctx) => {
+      const row = await insertCompanyDocument({
         companyId: String(v.company), documentTypeId: String(v.documentType),
         documentNumber: v.documentNumber ? String(v.documentNumber) : null,
         issueDate: v.issueDate ? String(v.issueDate) : null, expiryDate: v.expiryDate ? String(v.expiryDate) : null,
@@ -1413,7 +1413,7 @@ export interface ValidationResult {
   preview: { rowNo: number; summary: string }[];
 }
 
-function resolveField(f: FieldDef, raw: string, companyId: string | null, errors: string[], unmapped: { field: string; value: string }[]): unknown {
+async function resolveField(f: FieldDef, raw: string, companyId: string | null, errors: string[], unmapped: { field: string; value: string }[]): Promise<unknown> {
   const v = raw === undefined || raw === null ? "" : String(raw).trim();
   if (v === "") return null;
   switch (f.type) {
@@ -1441,7 +1441,7 @@ function resolveField(f: FieldDef, raw: string, companyId: string | null, errors
     case "label": {
       const types = f.masterTypes || (f.masterType ? [f.masterType] : []);
       for (const t of types) {
-        const hit = masterByLabel(t, v);
+        const hit = await masterByLabel(t, v);
         if (hit) return hit.id;
       }
       unmapped.push({ field: f.header, value: v });
@@ -1455,53 +1455,53 @@ function resolveField(f: FieldDef, raw: string, companyId: string | null, errors
       return hit.value;
     }
     case "company": {
-      const hit = companyByName(v);
+      const hit = await companyByName(v);
       if (!hit) { errors.push(`Company "${v}" not found — import companies first`); return null; }
       return hit.id;
     }
     case "project": {
       if (!companyId) { errors.push(`Project "${v}" cannot be resolved without a company`); return null; }
-      const hit = projectByCodeOrName(v, companyId);
+      const hit = await projectByCodeOrName(v, companyId);
       if (!hit) { errors.push(`Project "${v}" not found in this company`); return null; }
       return hit.id;
     }
     case "employee": {
-      const hit = employeeByCodeOrName(v);
+      const hit = await employeeByCodeOrName(v);
       if (!hit) { errors.push(`Employee "${v}" not found — import employees first`); return null; }
       return hit.id;
     }
     case "vendor": {
       if (!companyId) { errors.push(`Vendor "${v}" cannot be resolved without a company`); return null; }
-      const hit = vendorByName(v, companyId);
+      const hit = await vendorByName(v, companyId);
       if (!hit) { errors.push(`Vendor "${v}" not found in this company — import vendors first`); return null; }
       return hit.id;
     }
     case "equipment": {
-      const hit = equipmentByCodeOrReg(v);
+      const hit = await equipmentByCodeOrReg(v);
       if (!hit) { errors.push(`Equipment "${v}" not found — import equipment first`); return null; }
       return hit.id;
     }
     case "item": {
       if (!companyId) { errors.push(`Item "${v}" cannot be resolved without a company`); return null; }
-      const hit = itemByName(v, companyId);
+      const hit = await itemByName(v, companyId);
       if (!hit) { errors.push(`Item "${v}" not found in this company — import inventory items first`); return null; }
       return hit.id;
     }
     case "store": {
       if (!companyId) { errors.push(`Store "${v}" cannot be resolved without a company`); return null; }
-      const hit = storeByName(v, companyId);
+      const hit = await storeByName(v, companyId);
       if (!hit) { errors.push(`Store "${v}" not found in this company — import inventory stores first`); return null; }
       return hit.id;
     }
     case "structure": {
       if (!companyId) { errors.push(`Structure "${v}" cannot be resolved without a company`); return null; }
-      const hit = structureByRef(v, companyId);
+      const hit = await structureByRef(v, companyId);
       if (!hit) { errors.push(`Structure "${v}" not found in this company — import structures first`); return null; }
       return hit.id;
     }
     case "allocation": {
       if (!companyId) { errors.push(`Petty-cash allocation "${v}" cannot be resolved without a company`); return null; }
-      const hit = allocationByRef(v, companyId);
+      const hit = await allocationByRef(v, companyId);
       if (!hit) { errors.push(`Petty-cash allocation with reference "${v}" not found — import petty cash first`); return null; }
       return hit.id;
     }
@@ -1513,7 +1513,7 @@ function resolveField(f: FieldDef, raw: string, companyId: string | null, errors
  *  equipment: EQ-####. Deterministic — recomputed from the live maximum
  *  each time, so a confirm after another import re-validates instead of
  *  silently reusing a code. */
-function assignAutoCodes(group: GroupDef, rows: Record<string, string>[], mapping: Record<string, string | null>): void {
+async function assignAutoCodes(group: GroupDef, rows: Record<string, string>[], mapping: Record<string, string | null>): Promise<void> {
   const codeKey = group.id === "employees" ? "employeeCode" : group.id === "equipment" ? "equipmentCode" : null;
   if (!codeKey) return;
   const header = mapping[codeKey];
@@ -1521,7 +1521,7 @@ function assignAutoCodes(group: GroupDef, rows: Record<string, string>[], mappin
   const prefix = group.id === "employees" ? "EMP-" : "EQ-";
   const table = group.id === "employees" ? "employees" : "equipment";
   const col = group.id === "employees" ? "employee_code" : "equipment_code";
-  const row = getDb().prepare(`SELECT MAX(CAST(SUBSTR(${col}, ${prefix.length + 1}) AS INTEGER)) AS n FROM ${table} WHERE ${col} LIKE ?`).get(`${prefix}%`) as { n: number | null };
+  const row = await getDb().prepare(`SELECT MAX(CAST(SUBSTR(${col}, ${prefix.length + 1}) AS INTEGER)) AS n FROM ${table} WHERE ${col} LIKE ?`).get(`${prefix}%`) as { n: number | null };
   let next = (row?.n ?? 0) + 1;
   for (const r of rows) {
     if (!String(r[header] || "").trim()) {
@@ -1531,16 +1531,17 @@ function assignAutoCodes(group: GroupDef, rows: Record<string, string>[], mappin
   }
 }
 
-export function validateRows(
+export async function validateRows(
   group: GroupDef, rows: Record<string, string>[], mapping: Record<string, string | null>
-): ValidationResult {
+): Promise<ValidationResult> {
   const work = rows.map((r) => ({ ...r }));
-  assignAutoCodes(group, work, mapping);
+  await assignAutoCodes(group, work, mapping);
   const seen = new Map<string, number>();
   const unmappedMap = new Map<string, { field: string; value: string; rows: number[] }>();
   const out: ValidatedRow[] = [];
   const fileTotals: ValidationResult["fileTotals"] = { months: {}, totalAmount: 0 };
-  work.forEach((rawRow, idx) => {
+  for (let idx = 0; idx < work.length; idx++) {
+    const rawRow = work[idx];
     const rowNo = idx + 2; // spreadsheet row: header is row 1
     const errors: string[] = [];
     const unmapped: { field: string; value: string }[] = [];
@@ -1553,17 +1554,17 @@ export function validateRows(
       if (raw.trim() === "") {
         if (f.required) errors.push(`${f.header} is required`);
         else if (f.type === "company" && f.defaultCompany) {
-          try { values[f.key] = defaultCompanyId(); companyId = values[f.key]; } catch (e) { errors.push(String((e as Error).message)); }
+          try { values[f.key] = await defaultCompanyId(); companyId = values[f.key]; } catch (e) { errors.push(String((e as Error).message)); }
         } else values[f.key] = null;
         continue;
       }
-      const resolved = resolveField(f, raw, companyId, errors, unmapped);
+      const resolved = await resolveField(f, raw, companyId, errors, unmapped);
       values[f.key] = resolved;
       if (f.type === "company" && typeof resolved === "string") companyId = resolved;
     }
     // Group-level validation (VAT, balances, stock, component rules).
     if (errors.length === 0 && group.validate) {
-      const err = group.validate(values);
+      const err = await group.validate(values);
       if (err) errors.push(err);
     }
     // Duplicate detection: in-file first, then against the live register.
@@ -1579,7 +1580,7 @@ export function validateRows(
         } else seen.set(naturalKey, rowNo);
       }
       if (!duplicate && group.duplicateCheck) {
-        const dbDup = group.duplicateCheck(values);
+        const dbDup = await group.duplicateCheck(values);
         if (dbDup) { duplicate = true; duplicateMessage = `Duplicate: ${dbDup}`; }
       }
     }
@@ -1612,7 +1613,7 @@ export function validateRows(
       fileTotals.totalAmount = round2(fileTotals.totalAmount + amount);
     }
     out.push({ rowNo, values, errors, duplicate, duplicateMessage, unmapped, naturalKey, amount, month });
-  });
+  }
   const ok = out.filter((r) => r.errors.length === 0 && !r.duplicate).length;
   const duplicates = out.filter((r) => r.duplicate).length;
   const failed = out.length - ok - duplicates;
@@ -1639,26 +1640,26 @@ export interface ImportRunRow {
   created_by_id: string | null; created_at: string; updated_at: string;
 }
 
-export function getImportRun(id: string): ImportRunRow | undefined {
-  return getDb().prepare("SELECT * FROM import_runs WHERE id = ?").get(id) as unknown as ImportRunRow | undefined;
+export async function getImportRun(id: string): Promise<ImportRunRow | undefined> {
+  return await getDb().prepare("SELECT * FROM import_runs WHERE id = ?").get(id) as unknown as ImportRunRow | undefined;
 }
 
-export function listImportRuns(): ImportRunRow[] {
-  return getDb().prepare("SELECT * FROM import_runs ORDER BY created_at DESC, id DESC").all() as unknown as ImportRunRow[];
+export async function listImportRuns(): Promise<ImportRunRow[]> {
+  return await getDb().prepare("SELECT * FROM import_runs ORDER BY created_at DESC, id DESC").all() as unknown as ImportRunRow[];
 }
 
-export function createImportRun(input: {
+export async function createImportRun(input: {
   fileName: string; entity: string; sheet: string | null;
   headers: string[]; rows: Record<string, string>[];
   sheets: string[]; sheetsData: Record<string, ParsedSheet>;
   createdById: string | null;
-}): ImportRunRow {
+}): Promise<ImportRunRow> {
   const db = getDb(); const id = cuid(); const now = nowIso();
-  db.prepare(`INSERT INTO import_runs (id, file_name, entity, sheet, status, headers_json, parsed_json, rows_total, created_by_id, created_at, updated_at)
+  await db.prepare(`INSERT INTO import_runs (id, file_name, entity, sheet, status, headers_json, parsed_json, rows_total, created_by_id, created_at, updated_at)
     VALUES (?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?)`)
     .run(id, input.fileName, input.entity, input.sheet, JSON.stringify(input.headers),
       JSON.stringify({ sheets: input.sheets, data: input.sheetsData }), input.rows.length, input.createdById, now, now);
-  return getImportRun(id)!;
+  return (await getImportRun(id))!;
 }
 
 /** Rows of the run's currently selected sheet. */
@@ -1694,44 +1695,44 @@ export function runPublic(run: ImportRunRow): Record<string, unknown> {
   };
 }
 
-export function listImportRowRefs(runId: string): { source_row: number; record_type: string; record_id: string | null; migration_ref: string; status: string; error: string | null }[] {
-  return getDb().prepare("SELECT source_row, record_type, record_id, migration_ref, status, error FROM import_rows WHERE run_id = ? ORDER BY source_row").all(runId) as unknown as { source_row: number; record_type: string; record_id: string | null; migration_ref: string; status: string; error: string | null }[];
+export async function listImportRowRefs(runId: string): Promise<{ source_row: number; record_type: string; record_id: string | null; migration_ref: string; status: string; error: string | null }[]> {
+  return await getDb().prepare("SELECT source_row, record_type, record_id, migration_ref, status, error FROM import_rows WHERE run_id = ? ORDER BY source_row").all(runId) as unknown as { source_row: number; record_type: string; record_id: string | null; migration_ref: string; status: string; error: string | null }[];
 }
 
 /** Confirm an import: re-validates the stored file + mapping (so a
  *  duplicate created between validate and confirm is caught), writes
  *  only the valid rows, records one import_rows row per source row with
  *  its migration reference, and writes one audit entry for the run. */
-export function confirmImport(run: ImportRunRow, actor: SessionUser): { run: ImportRunRow; imported: number; failed: number; duplicates: number } {
+export async function confirmImport(run: ImportRunRow, actor: SessionUser): Promise<{ run: ImportRunRow; imported: number; failed: number; duplicates: number }> {
   const group = getImportGroup(run.entity);
   if (!group) throw new Error(`Unknown entity group "${run.entity}"`);
   if (!group.supported) throw new Error(`${group.label} is not importable: ${group.stubReason}`);
   if (!run.mapping_json) throw new Error("Validate this import first — no column mapping is saved on the run");
   const mapping = JSON.parse(run.mapping_json) as Record<string, string | null>;
   const { rows } = runSheetRows(run);
-  const validation = validateRows(group, rows, mapping);
+  const validation = await validateRows(group, rows, mapping);
   const db = getDb();
   const ctx: ImportCtx = { actor, fileName: run.file_name, sheet: run.sheet };
   let imported = 0, failed = 0, duplicates = 0;
   const importedMonths: Record<string, { count: number; amount: number }> = {};
   let importedTotal = 0;
-  db.prepare("DELETE FROM import_rows WHERE run_id = ?").run(run.id);
+  await db.prepare("DELETE FROM import_rows WHERE run_id = ?").run(run.id);
   for (const r of validation.rows) {
     const ref = migrationRef(run.file_name, run.sheet, r.rowNo);
     if (r.duplicate) {
       duplicates++;
-      db.prepare("INSERT INTO import_rows (id, run_id, source_row, entity, record_type, record_id, migration_ref, status, error, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?, 'DUPLICATE', ?, ?)")
+      await db.prepare("INSERT INTO import_rows (id, run_id, source_row, entity, record_type, record_id, migration_ref, status, error, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?, 'DUPLICATE', ?, ?)")
         .run(cuid(), run.id, r.rowNo, run.entity, group.recordType, ref, r.duplicateMessage, nowIso());
       continue;
     }
     if (r.errors.length > 0) {
       failed++;
-      db.prepare("INSERT INTO import_rows (id, run_id, source_row, entity, record_type, record_id, migration_ref, status, error, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?, 'FAILED', ?, ?)")
+      await db.prepare("INSERT INTO import_rows (id, run_id, source_row, entity, record_type, record_id, migration_ref, status, error, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?, 'FAILED', ?, ?)")
         .run(cuid(), run.id, r.rowNo, run.entity, group.recordType, ref, r.errors.join("; "), nowIso());
       continue;
     }
     try {
-      const { recordId, summary } = group.insert(r.values, ctx);
+      const { recordId, summary } = await group.insert(r.values, ctx);
       imported++;
       if (r.amount !== null && r.month) {
         const m = importedMonths[r.month] || { count: 0, amount: 0 };
@@ -1739,29 +1740,29 @@ export function confirmImport(run: ImportRunRow, actor: SessionUser): { run: Imp
         importedMonths[r.month] = m;
         importedTotal = round2(importedTotal + r.amount);
       }
-      db.prepare("INSERT INTO import_rows (id, run_id, source_row, entity, record_type, record_id, migration_ref, status, error, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'IMPORTED', NULL, ?)")
+      await db.prepare("INSERT INTO import_rows (id, run_id, source_row, entity, record_type, record_id, migration_ref, status, error, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'IMPORTED', NULL, ?)")
         .run(cuid(), run.id, r.rowNo, run.entity, group.recordType, recordId, ref, nowIso());
       void summary;
     } catch (e) {
       failed++;
-      db.prepare("INSERT INTO import_rows (id, run_id, source_row, entity, record_type, record_id, migration_ref, status, error, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?, 'FAILED', ?, ?)")
+      await db.prepare("INSERT INTO import_rows (id, run_id, source_row, entity, record_type, record_id, migration_ref, status, error, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?, 'FAILED', ?, ?)")
         .run(cuid(), run.id, r.rowNo, run.entity, group.recordType, ref, String((e as Error).message || e), nowIso());
     }
   }
-  const reconciliation = buildReconciliation(group, validation, importedMonths, importedTotal, run);
+  const reconciliation = await buildReconciliation(group, validation, importedMonths, importedTotal, run);
   const now = nowIso();
-  db.prepare("UPDATE import_runs SET status = 'COMPLETED', rows_ok = ?, rows_failed = ?, rows_duplicate = ?, validation_json = ?, reconciliation_json = ?, updated_at = ? WHERE id = ?")
+  await db.prepare("UPDATE import_runs SET status = 'COMPLETED', rows_ok = ?, rows_failed = ?, rows_duplicate = ?, validation_json = ?, reconciliation_json = ?, updated_at = ? WHERE id = ?")
     .run(imported, failed, duplicates, JSON.stringify({
       total: validation.total, ok: validation.ok, failed: validation.failed, duplicates: validation.duplicates,
       unmappedValues: validation.unmappedValues, fileTotals: validation.fileTotals,
       rows: validation.rows.map((r) => ({ rowNo: r.rowNo, errors: r.errors, duplicate: r.duplicate, duplicateMessage: r.duplicateMessage })),
     }), JSON.stringify(reconciliation), now, run.id);
-  writeAudit({
+  await writeAudit({
     actor, action: "CREATE", recordType: "ImportRun", recordId: run.id,
     summary: `Imported ${group.label} from ${run.file_name}: ${imported} imported, ${failed} failed, ${duplicates} duplicates`,
     newValue: { entity: run.entity, fileName: run.file_name, imported, failed, duplicates },
   });
-  return { run: getImportRun(run.id)!, imported, failed, duplicates };
+  return { run: (await getImportRun(run.id))!, imported, failed, duplicates };
 }
 
 /** Reconciliation: the file's own month totals vs what was actually
@@ -1769,11 +1770,11 @@ export function confirmImport(run: ImportRunRow, actor: SessionUser): { run: Imp
  *  payable/paid, petty-cash remaining). A mismatch is reported, never
  *  hidden — it means rows failed, were duplicates, or the source
  *  totals were wrong. */
-export function buildReconciliation(
+export async function buildReconciliation(
   group: GroupDef, validation: ValidationResult,
   importedMonths: Record<string, { count: number; amount: number }>, importedTotal: number,
   run: ImportRunRow
-): Record<string, unknown> {
+): Promise<Record<string, unknown>> {
   const months: Record<string, unknown> = {};
   const allMonths = new Set([...Object.keys(validation.fileTotals.months), ...Object.keys(importedMonths)]);
   for (const m of [...allMonths].sort()) {
@@ -1796,9 +1797,9 @@ export function buildReconciliation(
     }
     const list: unknown[] = [];
     for (const vid of vendorIds) {
-      const vendor = getDb().prepare("SELECT name FROM vendors WHERE id = ?").get(vid) as { name: string } | undefined;
+      const vendor = await getDb().prepare("SELECT name FROM vendors WHERE id = ?").get(vid) as { name: string } | undefined;
       for (const m of Object.keys(months)) {
-        const acc = vendorAccount(vid, m);
+        const acc = await vendorAccount(vid, m);
         list.push({ vendor: vendor?.name ?? vid, month: m, payable: acc.payable, paid: acc.paid, balance: acc.balance, grossRent: acc.grossRent });
       }
     }
@@ -1809,15 +1810,15 @@ export function buildReconciliation(
     const allocIds = new Set<string>();
     for (const r of validation.rows) {
       if (group.id === "petty-cash" && typeof r.values.reference === "string") {
-        const row = getDb().prepare("SELECT id FROM petty_cash_allocations WHERE reference = ?").get(r.values.reference) as { id: string } | undefined;
+        const row = await getDb().prepare("SELECT id FROM petty_cash_allocations WHERE reference = ?").get(r.values.reference) as { id: string } | undefined;
         if (row) allocIds.add(row.id);
       }
       if (typeof r.values.allocation === "string") allocIds.add(r.values.allocation);
     }
     const list: unknown[] = [];
     for (const aid of allocIds) {
-      const bal = allocationBalance(aid);
-      const alloc = getDb().prepare("SELECT foreman_name, reference FROM petty_cash_allocations WHERE id = ?").get(aid) as { foreman_name: string; reference: string | null } | undefined;
+      const bal = await allocationBalance(aid);
+      const alloc = await getDb().prepare("SELECT foreman_name, reference FROM petty_cash_allocations WHERE id = ?").get(aid) as { foreman_name: string; reference: string | null } | undefined;
       list.push({ allocation: alloc?.reference || alloc?.foreman_name || aid, foreman: alloc?.foreman_name, allocated: bal.allocated, spent: bal.spent, remaining: bal.remaining });
     }
     balances.pettyCash = list;
@@ -1828,7 +1829,7 @@ export function buildReconciliation(
   if (group.id === "vendor-payments") {
     for (const r of validation.rows) {
       if (r.errors.length === 0 && !r.duplicate && typeof r.values.vendor === "string" && typeof r.values.month === "string") {
-        const acc = vendorAccount(r.values.vendor, r.values.month);
+        const acc = await vendorAccount(r.values.vendor, r.values.month);
         if (typeof r.amount === "number" && r.amount > acc.payable) {
           warnings.push(`Row ${r.rowNo}: payment SAR ${r.amount} for ${r.values.month} exceeds the computed payable SAR ${acc.payable} — rent accrual for that month may not be imported yet; check the vendor account.`);
         }

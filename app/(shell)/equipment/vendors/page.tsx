@@ -287,12 +287,12 @@ export default function VendorsPage() {
                             {(d.status === "PENDING" || d.status === "PARTIALLY_APPLIED") && (
                               <span className="flex items-center gap-2">
                                 <input type="number" min="0" className={inputCls} style={{ width: 110 }} value={applyDraft[d.id] || ""} onChange={(e) => setApplyDraft({ ...applyDraft, [d.id]: e.target.value })} placeholder="Amount" />
-                                <button className={btnSecondary} onClick={() => applyDeduction(d.id)}>Apply</button>
+                                <button className={btnSecondary} onClick={async () => await applyDeduction(d.id)}>Apply</button>
                               </span>
                             )}
-                            {d.status === "RECORDED" && <button className={btnSecondary} onClick={() => setDeductionStatus(d.id, "PENDING")}>Confirm pending</button>}
+                            {d.status === "RECORDED" && <button className={btnSecondary} onClick={async () => await setDeductionStatus(d.id, "PENDING")}>Confirm pending</button>}
                             {(d.status === "RECORDED" || d.status === "PENDING" || d.status === "PARTIALLY_APPLIED") && (
-                              <button className={`${btnSecondary} ml-2`} onClick={() => setDeductionStatus(d.id, "CANCELLED")}>Cancel</button>
+                              <button className={`${btnSecondary} ml-2`} onClick={async () => await setDeductionStatus(d.id, "CANCELLED")}>Cancel</button>
                             )}
                           </td>
                         </tr>

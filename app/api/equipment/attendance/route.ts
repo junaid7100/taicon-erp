@@ -17,8 +17,8 @@ export async function GET(req: Request) {
   if (!isValidDate(date)) return error("date must be YYYY-MM-DD", 400);
   const companyId = q.get("companyId") || undefined;
   const projectId = q.get("projectId") || undefined;
-  const equipment = listEquipment({ companyId, projectId });
-  const rows = getDb()
+  const equipment = await listEquipment({ companyId, projectId });
+  const rows = await getDb()
     .prepare(
       `SELECT a.*, s.label AS status_label, s.code AS status_code
        FROM equipment_attendance a LEFT JOIN master_list_values s ON s.id = a.status_id
@@ -27,7 +27,7 @@ export async function GET(req: Request) {
     .all(date, ...(projectId ? [projectId] : [])) as unknown as Record<string, unknown>[];
   const byEquipment = new Map<string, Record<string, unknown>>();
   for (const r of rows) byEquipment.set(String(r.equipment_id), r);
-  const statuses = getDb().prepare("SELECT * FROM master_list_values WHERE type='EQUIPMENT_STATUS' AND is_active=1 ORDER BY sort_order, label").all() as Record<string, unknown>[];
+  const statuses = await getDb().prepare("SELECT * FROM master_list_values WHERE type='EQUIPMENT_STATUS' AND is_active=1 ORDER BY sort_order, label").all() as Record<string, unknown>[];
   const statusList = statuses.map((s) => ({ ...s, class: classifyStatus({ code: s.code as string | null, label: s.label as string | null }) }));
   return json({
     date,
@@ -47,42 +47,42 @@ export async function POST(req: Request) {
   if ("response" in auth) return auth.response;
   const body = await req.json().catch(() => ({}));
   const equipmentId = String(body.equipmentId || "");
-  const eq = getDb().prepare("SELECT id, equipment_code, company_id FROM equipment WHERE id = ?").get(equipmentId) as { id: string; equipment_code: string; company_id: string } | undefined;
+  const eq = await getDb().prepare("SELECT id, equipment_code, company_id FROM equipment WHERE id = ?").get(equipmentId) as { id: string; equipment_code: string; company_id: string } | undefined;
   if (!eq) return error("Equipment not found", 404);
   const date = String(body.date || "");
   if (!isValidDate(date)) return error("date must be YYYY-MM-DD", 400);
   const statusId = String(body.statusId || "");
-  if (!validMasterValue(statusId, "EQUIPMENT_STATUS")) return error("Status is required (an active Equipment statuses value)", 400);
+  if (!await validMasterValue(statusId, "EQUIPMENT_STATUS")) return error("Status is required (an active Equipment statuses value)", 400);
   const projectId = body.projectId ? String(body.projectId) : null;
   if (projectId) {
-    const proj = getDb().prepare("SELECT id FROM projects WHERE id = ? AND company_id = ?").get(projectId, eq.company_id) as { id: string } | undefined;
+    const proj = await getDb().prepare("SELECT id FROM projects WHERE id = ? AND company_id = ?").get(projectId, eq.company_id) as { id: string } | undefined;
     if (!proj) return error("Project not found in this equipment's company", 400);
   }
   const db = getDb();
   const now = nowIso();
-  const existing = db.prepare(
+  const existing = await db.prepare(
     "SELECT id FROM equipment_attendance WHERE equipment_id = ? AND work_date = ? AND COALESCE(project_id, '') = COALESCE(?, '')"
   ).get(equipmentId, date, projectId) as { id: string } | undefined;
   const comment = body.comment ? String(body.comment).trim() : null;
   if (existing) {
-    db.prepare("UPDATE equipment_attendance SET status_id = ?, comment = ?, entered_by_id = ?, updated_at = ? WHERE id = ?").run(
+    await db.prepare("UPDATE equipment_attendance SET status_id = ?, comment = ?, entered_by_id = ?, updated_at = ? WHERE id = ?").run(
       statusId, comment, auth.user.id, now, existing.id
     );
-    writeAudit({
+    await writeAudit({
       actor: auth.user, action: "UPDATE", recordType: "EquipmentAttendance", recordId: existing.id,
-      summary: `Updated equipment attendance for ${eq.equipment_code} on ${date} to ${masterValueLabel(statusId) ?? statusId}`,
+      summary: `Updated equipment attendance for ${eq.equipment_code} on ${date} to ${await masterValueLabel(statusId) ?? statusId}`,
       newValue: { statusId, date },
     });
     return json({ attendanceId: existing.id, updated: true });
   }
   const id = cuid();
-  db.prepare(
+  await db.prepare(
     `INSERT INTO equipment_attendance (id, equipment_id, project_id, work_date, status_id, comment, entered_by_id, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(id, equipmentId, projectId, date, statusId, comment, auth.user.id, now, now);
-  writeAudit({
+  await writeAudit({
     actor: auth.user, action: "CREATE", recordType: "EquipmentAttendance", recordId: id,
-    summary: `Recorded equipment attendance for ${eq.equipment_code} on ${date}: ${masterValueLabel(statusId) ?? statusId}`,
+    summary: `Recorded equipment attendance for ${eq.equipment_code} on ${date}: ${await masterValueLabel(statusId) ?? statusId}`,
     newValue: { statusId, date },
   });
   return json({ attendanceId: id, updated: false }, 201);

@@ -13,6 +13,6 @@ export async function GET(req: Request) {
   const now = new Date();
   const month = q.get("month") || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
   if (!isValidMonth(month)) return error("month must be YYYY-MM", 400);
-  const summary = monthlyPettyCash(month, q.get("companyId") || undefined);
+  const summary = await monthlyPettyCash(month, q.get("companyId") || undefined);
   return json({ summary });
 }

@@ -43,33 +43,33 @@ export async function GET(req: Request) {
   let columns: string[];
   let name: string;
   if (kind === "stock") {
-    rows = stockRegister({ companyId, storeId, itemId }).map(stockCsvRow);
+    rows = (await stockRegister({ companyId, storeId, itemId })).map(stockCsvRow);
     columns = [...STOCK_CSV_COLUMNS];
     name = "stock-register";
   } else if (kind === "issues") {
-    rows = listIssues({ companyId, storeId, itemId, month }).map(issueCsvRow);
+    rows = (await listIssues({ companyId, storeId, itemId, month })).map(issueCsvRow);
     columns = [...ISSUE_CSV_COLUMNS];
     name = "inventory-issues";
   } else if (kind === "receipts") {
-    rows = listReceipts({ companyId, storeId, itemId, month }).map(receiptCsvRow);
+    rows = (await listReceipts({ companyId, storeId, itemId, month })).map(receiptCsvRow);
     columns = [...RECEIPT_CSV_COLUMNS];
     name = "inventory-receipts";
   } else if (kind === "returns") {
     const condition = q.get("condition") || undefined;
-    rows = listReturns({ companyId, storeId, itemId, month, condition }).map(returnCsvRow);
+    rows = (await listReturns({ companyId, storeId, itemId, month, condition })).map(returnCsvRow);
     columns = [...RETURN_CSV_COLUMNS];
     name = "inventory-returns";
   } else if (kind === "adjustments") {
-    rows = listAdjustments({ companyId, storeId, itemId, month }).map(adjustmentCsvRow);
+    rows = (await listAdjustments({ companyId, storeId, itemId, month })).map(adjustmentCsvRow);
     columns = [...ADJUSTMENT_CSV_COLUMNS];
     name = "inventory-adjustments";
   } else if (kind === "items") {
-    rows = listItems({ companyId, includeInactive: q.get("includeInactive") === "1" }).map(itemCsvRow);
+    rows = (await listItems({ companyId, includeInactive: q.get("includeInactive") === "1" })).map(itemCsvRow);
     columns = [...ITEM_CSV_COLUMNS];
     name = "inventory-items";
   } else {
     const employeeId = q.get("employeeId") || undefined;
-    rows = employeeHoldings({ employeeId, itemId }).map(holdingCsvRow);
+    rows = (await employeeHoldings({ employeeId, itemId })).map(holdingCsvRow);
     columns = [...HOLDING_CSV_COLUMNS];
     name = "employee-holdings";
   }

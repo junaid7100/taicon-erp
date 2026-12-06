@@ -124,7 +124,7 @@ export default function IssuesPage() {
                 The deduction uses the &quot;Early Uniform / PPE Issue&quot; type by default and applies to this month&apos;s payroll run, like any Finance-recorded deduction.
               </p>
               <div className="mt-3 flex gap-2">
-                <button className={btnPrimary} onClick={() => submit(true)}>Approve &amp; issue anyway</button>
+                <button className={btnPrimary} onClick={async () => await submit(true)}>Approve &amp; issue anyway</button>
                 <button className={btnSecondary} onClick={() => setEarlyPrompt(null)}>Cancel</button>
               </div>
             </Card>
@@ -156,7 +156,7 @@ export default function IssuesPage() {
               <div className="md:col-span-3"><label className={labelCls}>Remarks</label>
                 <input className={inputCls} value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} /></div>
             </div>
-            <button className={`${btnPrimary} mt-4`} onClick={() => submit(false)}>Issue</button>
+            <button className={`${btnPrimary} mt-4`} onClick={async () => await submit(false)}>Issue</button>
             <p className="mt-2 text-xs text-slate-500">An issue is blocked when it exceeds the available stock of that item/variant at the chosen store.</p>
           </Card>
           <Card className="p-4">

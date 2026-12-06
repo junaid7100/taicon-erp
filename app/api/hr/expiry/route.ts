@@ -17,7 +17,7 @@ export async function GET(req: Request) {
   const start = `${month}-01`;
   const endDay = new Date(y, m, 0).getDate();
   const end = `${month}-${String(endDay).padStart(2, "0")}`;
-  const rows = getDb()
+  const rows = await getDb()
     .prepare(`SELECT ${DOCUMENT_SELECT} WHERE d.is_active = 1 AND d.expiry_date IS NOT NULL ORDER BY d.expiry_date`)
     .all() as unknown as Omit<DocumentRow, "state" | "days_to_expiry">[];
   const documents = rows.map(withExpiry);

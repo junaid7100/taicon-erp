@@ -21,5 +21,5 @@ export async function GET(req: Request) {
   if (to) filters.to = to;
   if (q.get("companyId")) filters.companyId = q.get("companyId")!;
   if (q.get("projectId")) filters.projectId = q.get("projectId")!;
-  return json(projectPnl(filters));
+  return json(await projectPnl(filters));
 }

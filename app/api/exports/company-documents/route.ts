@@ -24,7 +24,7 @@ export async function GET(req: Request) {
   if (stateParam && !EXPIRY_STATES.includes(stateParam as ExpiryState)) {
     return error("state must be Normal, Expiring Soon, Urgent, Expires Today or Expired", 400);
   }
-  const { documents } = listCompanyDocuments({ companyId, state: (stateParam || undefined) as ExpiryState | undefined, includeInactive: q.get("includeInactive") === "1" });
+  const { documents } = await listCompanyDocuments({ companyId, state: (stateParam || undefined) as ExpiryState | undefined, includeInactive: q.get("includeInactive") === "1" });
   const rows = documents.map(companyDocumentCsvRow);
   const columns = [...COMPANY_DOCUMENT_CSV_COLUMNS];
   const name = "company-documents";

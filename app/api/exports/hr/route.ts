@@ -40,20 +40,20 @@ export async function GET(req: Request) {
     const employeeId = q.get("employeeId") || "";
     const where = employeeId ? "WHERE a.employee_id = ? AND a.work_date >= ? AND a.work_date <= ?" : "WHERE a.work_date >= ? AND a.work_date <= ?";
     const params = employeeId ? [employeeId, start, end] : [start, end];
-    const att = db.prepare(`SELECT ${ATTENDANCE_SELECT} ${where} ORDER BY a.work_date, e.employee_code`).all(...params) as unknown as Parameters<typeof attendanceCsvRow>[0][];
+    const att = await db.prepare(`SELECT ${ATTENDANCE_SELECT} ${where} ORDER BY a.work_date, e.employee_code`).all(...params) as unknown as Parameters<typeof attendanceCsvRow>[0][];
     rows = att.map(attendanceCsvRow);
     columns = [...ATTENDANCE_CSV_COLUMNS];
     name = `attendance-${month}`;
   } else if (kind === "documents") {
     const state = q.get("state") || "";
-    const docs = db.prepare(`SELECT ${DOCUMENT_SELECT} WHERE d.is_active = 1 ORDER BY d.expiry_date`).all() as unknown as Omit<DocumentRow, "state" | "days_to_expiry">[];
+    const docs = await db.prepare(`SELECT ${DOCUMENT_SELECT} WHERE d.is_active = 1 ORDER BY d.expiry_date`).all() as unknown as Omit<DocumentRow, "state" | "days_to_expiry">[];
     const withStates = docs.map(withExpiry).filter((d) => !state || d.state === state);
     rows = withStates.map(documentCsvRow);
     columns = [...DOCUMENT_CSV_COLUMNS];
     name = "employee-documents";
   } else if (kind === "expiry") {
     const { start, end } = monthRange(month);
-    const docs = db.prepare(`SELECT ${DOCUMENT_SELECT} WHERE d.is_active = 1 AND d.expiry_date IS NOT NULL ORDER BY d.expiry_date`).all() as unknown as Omit<DocumentRow, "state" | "days_to_expiry">[];
+    const docs = await db.prepare(`SELECT ${DOCUMENT_SELECT} WHERE d.is_active = 1 AND d.expiry_date IS NOT NULL ORDER BY d.expiry_date`).all() as unknown as Omit<DocumentRow, "state" | "days_to_expiry">[];
     const due = docs.map(withExpiry).filter((d) => d.expiry_date! >= start && d.expiry_date! <= end);
     rows = due.map(documentCsvRow);
     columns = [...DOCUMENT_CSV_COLUMNS];
@@ -62,7 +62,7 @@ export async function GET(req: Request) {
     const employeeId = q.get("employeeId") || "";
     const where = employeeId ? "WHERE h.employee_id = ?" : "";
     const params = employeeId ? [employeeId] : [];
-    const hist = db.prepare(
+    const hist = await db.prepare(
       `SELECT h.*, e.full_name AS employee_name, e.employee_code AS employee_code
        FROM employee_history h LEFT JOIN employees e ON e.id = h.employee_id
        ${where} ORDER BY h.created_at DESC`

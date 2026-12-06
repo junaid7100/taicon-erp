@@ -11,7 +11,7 @@ export async function GET(req: Request) {
   const q = new URL(req.url).searchParams;
   const month = q.get("month") || new Date().toISOString().slice(0, 7);
   if (!isValidMonth(month)) return error("month must be YYYY-MM", 400);
-  const summary = monthlyInventory(month, {
+  const summary = await monthlyInventory(month, {
     companyId: q.get("companyId") || undefined,
     storeId: q.get("storeId") || undefined,
   });

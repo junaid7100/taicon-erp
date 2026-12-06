@@ -56,8 +56,8 @@ export default function ApprovalsPage() {
               {a.status === "PENDING" && role === "CHIEF_ADMIN" && (
                 <div className="mt-3 flex flex-wrap gap-2">
                   <input className="min-w-64 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm" placeholder="Decision reason (optional)" value={reason} onChange={(e) => setReason(e.target.value)} />
-                  <button className={btnPrimary} onClick={() => decide(a.id, "APPROVE")}>Approve</button>
-                  <button className={btnSecondary} onClick={() => decide(a.id, "REJECT")}>Reject</button>
+                  <button className={btnPrimary} onClick={async () => await decide(a.id, "APPROVE")}>Approve</button>
+                  <button className={btnSecondary} onClick={async () => await decide(a.id, "REJECT")}>Reject</button>
                 </div>
               )}
               {a.decision_reason && <p className="mt-2 text-xs text-slate-400">Decision reason: {a.decision_reason}</p>}

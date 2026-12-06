@@ -11,7 +11,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const auth = await requireRoles([...ROLES]);
   if ("response" in auth) return auth.response;
   const { id } = await params;
-  const rec = getEquipmentAttendance(id);
+  const rec = await getEquipmentAttendance(id);
   if (!rec) return error("Attendance record not found", 404);
   return json({ attendance: rec });
 }
@@ -20,7 +20,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const auth = await requireRoles([...ROLES]);
   if ("response" in auth) return auth.response;
   const { id } = await params;
-  const rec = getEquipmentAttendance(id);
+  const rec = await getEquipmentAttendance(id);
   if (!rec) return error("Attendance record not found", 404);
   const body = await req.json().catch(() => ({}));
   const db = getDb();
@@ -29,7 +29,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const oldValues: Record<string, unknown> = {};
   const newValues: Record<string, unknown> = {};
   if (body.statusId !== undefined) {
-    if (!validMasterValue(String(body.statusId), "EQUIPMENT_STATUS")) return error("Unknown equipment status", 400);
+    if (!await validMasterValue(String(body.statusId), "EQUIPMENT_STATUS")) return error("Unknown equipment status", 400);
     sets.push("status_id = ?"); values.push(String(body.statusId));
     oldValues.statusId = rec.status_id; newValues.statusId = String(body.statusId);
   }
@@ -41,8 +41,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (body.projectId !== undefined) {
     const projectId = body.projectId ? String(body.projectId) : null;
     if (projectId) {
-      const eq = getDb().prepare("SELECT company_id FROM equipment WHERE id = ?").get(rec.equipment_id) as { company_id: string } | undefined;
-      const proj = getDb().prepare("SELECT id FROM projects WHERE id = ? AND company_id = ?").get(projectId, eq?.company_id ?? "") as { id: string } | undefined;
+      const eq = await getDb().prepare("SELECT company_id FROM equipment WHERE id = ?").get(rec.equipment_id) as { company_id: string } | undefined;
+      const proj = await getDb().prepare("SELECT id FROM projects WHERE id = ? AND company_id = ?").get(projectId, eq?.company_id ?? "") as { id: string } | undefined;
       if (!proj) return error("Project not found in this equipment's company", 400);
     }
     sets.push("project_id = ?"); values.push(projectId);
@@ -54,14 +54,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   }
   if (sets.length === 0) return error("Nothing to update", 400);
   try {
-    db.prepare(`UPDATE equipment_attendance SET ${sets.join(", ")}, updated_at = ? WHERE id = ?`).run(...values, nowIso(), id);
+    await db.prepare(`UPDATE equipment_attendance SET ${sets.join(", ")}, updated_at = ? WHERE id = ?`).run(...values, nowIso(), id);
   } catch {
     return error("An attendance record already exists for that equipment, date and project", 409);
   }
-  writeAudit({
+  await writeAudit({
     actor: auth.user, action: "UPDATE", recordType: "EquipmentAttendance", recordId: id,
-    summary: `Updated equipment attendance for ${rec.equipment_code ?? rec.equipment_id} on ${rec.work_date}${newValues.statusId ? ` to ${masterValueLabel(String(newValues.statusId)) ?? ""}` : ""}`,
+    summary: `Updated equipment attendance for ${rec.equipment_code ?? rec.equipment_id} on ${rec.work_date}${newValues.statusId ? ` to ${await masterValueLabel(String(newValues.statusId)) ?? ""}` : ""}`,
     oldValue: oldValues, newValue: newValues,
   });
-  return json({ attendance: getEquipmentAttendance(id) });
+  return json({ attendance: await getEquipmentAttendance(id) });
 }

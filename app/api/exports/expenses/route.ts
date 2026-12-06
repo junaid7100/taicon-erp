@@ -27,7 +27,7 @@ export async function GET(req: Request) {
   if (q.get("from")) filters.from = q.get("from")!;
   if (q.get("to")) filters.to = q.get("to")!;
   if (q.get("search")) filters.search = q.get("search")!;
-  const expenses = listExpenses(filters);
+  const expenses = await listExpenses(filters);
   const columns = [...EXPENSE_CSV_COLUMNS];
   const data = expenses.map((e) => expenseCsvRow(e));
   const { toCSV, toExcel, toPDF, exportContentType } = await import("@/lib/exports");

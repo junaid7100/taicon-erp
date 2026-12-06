@@ -26,15 +26,15 @@ export async function POST(req: Request) {
   // provider can pipe it to disk without loading it into memory.
   const nodeStream = Readable.fromWeb(file.stream() as never);
   const stored = await getStorage().put(nodeStream, key);
-  const existing = getDb().prepare("SELECT id FROM file_assets WHERE sha256=? AND owner_type=? AND owner_id=?").get(stored.sha256, ownerType, ownerId) as { id: string } | undefined;
+  const existing = await getDb().prepare("SELECT id FROM file_assets WHERE sha256=? AND owner_type=? AND owner_id=?").get(stored.sha256, ownerType, ownerId) as { id: string } | undefined;
   if (existing) {
     await getStorage().delete(key);
     return json({ file: { id: existing.id, deduplicated: true } });
   }
-  getDb()
+  await getDb()
     .prepare("INSERT INTO file_assets (id, owner_type, owner_id, original_name, mime_type, size_bytes, sha256, storage_key, uploaded_by_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
     .run(id, ownerType, ownerId, file.name, file.type, stored.sizeBytes, stored.sha256, key, auth.user.id, nowIso());
-  writeAudit({ actor: auth.user, action: "CREATE", recordType: "FileAsset", recordId: id, summary: `Uploaded ${file.name} (${stored.sizeBytes} bytes) for ${ownerType} ${ownerId}` });
+  await writeAudit({ actor: auth.user, action: "CREATE", recordType: "FileAsset", recordId: id, summary: `Uploaded ${file.name} (${stored.sizeBytes} bytes) for ${ownerType} ${ownerId}` });
   return json({ file: { id, originalName: file.name, sizeBytes: stored.sizeBytes, sha256: stored.sha256 } }, 201);
 }
 
@@ -45,7 +45,7 @@ export async function GET(req: Request) {
   const ownerType = q.get("ownerType");
   const ownerId = q.get("ownerId");
   if (!ownerType || !ownerId) return error("ownerType and ownerId are required", 400);
-  const rows = getDb()
+  const rows = await getDb()
     .prepare("SELECT id, original_name, mime_type, size_bytes, sha256, created_at FROM file_assets WHERE owner_type=? AND owner_id=? ORDER BY created_at DESC")
     .all(ownerType, ownerId) as Record<string, unknown>[];
   return json({ files: rows });

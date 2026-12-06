@@ -14,26 +14,26 @@ export async function GET(_req: Request, { params }: { params: Promise<{ employe
   const auth = await requireRoles([...ROLES]);
   if ("response" in auth) return auth.response;
   const { employeeId } = await params;
-  const employee = getEmployee(employeeId);
+  const employee = await getEmployee(employeeId);
   if (!employee) return error("Employee not found", 404);
-  return json({ employee: { id: employee.id, employee_code: employee.employee_code, full_name: employee.full_name }, profile: getSalaryProfile(employeeId) ?? null });
+  return json({ employee: { id: employee.id, employee_code: employee.employee_code, full_name: employee.full_name }, profile: await getSalaryProfile(employeeId) ?? null });
 }
 
 export async function PUT(req: Request, { params }: { params: Promise<{ employeeId: string }> }) {
   const auth = await requireRoles([...ROLES]);
   if ("response" in auth) return auth.response;
   const { employeeId } = await params;
-  const employee = getEmployee(employeeId);
+  const employee = await getEmployee(employeeId);
   if (!employee) return error("Employee not found", 404);
   const body = await req.json().catch(() => ({}));
   const baseSalary = Number(body.baseSalary);
   if (!Number.isFinite(baseSalary) || baseSalary < 0) return error("baseSalary must be a non-negative amount (SAR)", 400);
   const effectiveFrom = body.effectiveFrom ? String(body.effectiveFrom) : null;
   if (effectiveFrom && !isValidDate(effectiveFrom)) return error("effectiveFrom must be YYYY-MM-DD", 400);
-  const old = getSalaryProfile(employeeId);
-  const profile = setSalaryProfile(employeeId, baseSalary, effectiveFrom, auth.user.id);
+  const old = await getSalaryProfile(employeeId);
+  const profile = await setSalaryProfile(employeeId, baseSalary, effectiveFrom, auth.user.id);
   const oldSalary = old?.base_salary ?? null;
-  writeAudit({
+  await writeAudit({
     actor: auth.user,
     action: old ? "UPDATE" : "CREATE",
     recordType: "SalaryProfile",
@@ -44,7 +44,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ employee
     oldValue: old ? { baseSalary: oldSalary } : null,
     newValue: { baseSalary, effectiveFrom },
   });
-  writeEmployeeHistory({
+  await writeEmployeeHistory({
     employeeId,
     eventType: "SALARY_CHANGE",
     summary: old

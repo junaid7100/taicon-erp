@@ -69,28 +69,28 @@ export interface SalaryProfileRow {
   updated_at: string;
 }
 
-export function getSalaryProfile(employeeId: string): SalaryProfileRow | undefined {
-  return getDb().prepare("SELECT * FROM salary_profiles WHERE employee_id = ?").get(employeeId) as
+export async function getSalaryProfile(employeeId: string): Promise<SalaryProfileRow | undefined> {
+  return await getDb().prepare("SELECT * FROM salary_profiles WHERE employee_id = ?").get(employeeId) as
     | SalaryProfileRow
     | undefined;
 }
 
 /** Insert or update a salary profile. The caller writes the audit entry
  *  and the SALARY_CHANGE employee-history entry. */
-export function setSalaryProfile(employeeId: string, baseSalary: number, effectiveFrom: string | null, updatedById: string | null): SalaryProfileRow {
+export async function setSalaryProfile(employeeId: string, baseSalary: number, effectiveFrom: string | null, updatedById: string | null): Promise<SalaryProfileRow> {
   const db = getDb();
   const now = nowIso();
-  const existing = getSalaryProfile(employeeId);
+  const existing = await getSalaryProfile(employeeId);
   if (existing) {
-    db.prepare("UPDATE salary_profiles SET base_salary = ?, effective_from = ?, updated_by_id = ?, updated_at = ? WHERE employee_id = ?").run(
+    await db.prepare("UPDATE salary_profiles SET base_salary = ?, effective_from = ?, updated_by_id = ?, updated_at = ? WHERE employee_id = ?").run(
       baseSalary, effectiveFrom, updatedById, now, employeeId
     );
   } else {
-    db.prepare(
+    await db.prepare(
       "INSERT INTO salary_profiles (id, employee_id, base_salary, effective_from, updated_by_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
     ).run(cuid(), employeeId, baseSalary, effectiveFrom, updatedById, now, now);
   }
-  return getSalaryProfile(employeeId)!;
+  return (await getSalaryProfile(employeeId))!;
 }
 
 export interface AttendanceRow {
@@ -123,8 +123,8 @@ export const ATTENDANCE_SELECT = `
   LEFT JOIN projects p ON p.id = a.project_id
 `;
 
-export function getAttendance(id: string): AttendanceRow | undefined {
-  return getDb().prepare(`SELECT ${ATTENDANCE_SELECT} WHERE a.id = ?`).get(id) as unknown as AttendanceRow | undefined;
+export async function getAttendance(id: string): Promise<AttendanceRow | undefined> {
+  return await getDb().prepare(`SELECT ${ATTENDANCE_SELECT} WHERE a.id = ?`).get(id) as unknown as AttendanceRow | undefined;
 }
 
 export interface MonthlyAttendanceTotals {
@@ -147,12 +147,12 @@ export interface MonthlyAttendanceTotals {
 
 /** Monthly totals for one employee, from the raw attendance rows. The
  *  base salary is needed only for the Friday-duty default (Base ÷ 30). */
-export function monthlyAttendanceTotals(employeeId: string, month: string, baseSalary: number): MonthlyAttendanceTotals {
+export async function monthlyAttendanceTotals(employeeId: string, month: string, baseSalary: number): Promise<MonthlyAttendanceTotals> {
   const { start, end } = monthRange(month);
-  const rows = getDb()
+  const rows = await getDb()
     .prepare("SELECT * FROM employee_attendance WHERE employee_id = ? AND work_date >= ? AND work_date <= ?")
     .all(employeeId, start, end) as unknown as AttendanceRow[];
-  const emp = getDb().prepare("SELECT employee_code, full_name FROM employees WHERE id = ?").get(employeeId) as
+  const emp = await getDb().prepare("SELECT employee_code, full_name FROM employees WHERE id = ?").get(employeeId) as
     | { employee_code: string; full_name: string }
     | undefined;
   let presentDays = 0, absentDays = 0, overtimeHours = 0, overtimeAmount = 0;
@@ -285,12 +285,12 @@ export const PAYROLL_LINE_SELECT = `
   LEFT JOIN employees e ON e.id = l.employee_id
 `;
 
-export function getPayrollLines(runId: string): PayrollLineRow[] {
-  return getDb().prepare(`SELECT ${PAYROLL_LINE_SELECT} WHERE l.run_id = ? ORDER BY e.employee_code`).all(runId) as unknown as PayrollLineRow[];
+export async function getPayrollLines(runId: string): Promise<PayrollLineRow[]> {
+  return await getDb().prepare(`SELECT ${PAYROLL_LINE_SELECT} WHERE l.run_id = ? ORDER BY e.employee_code`).all(runId) as unknown as PayrollLineRow[];
 }
 
-export function getPayrollLine(runId: string, employeeId: string): PayrollLineRow | undefined {
-  return getDb().prepare(`SELECT ${PAYROLL_LINE_SELECT} WHERE l.run_id = ? AND l.employee_id = ?`).get(runId, employeeId) as unknown as PayrollLineRow | undefined;
+export async function getPayrollLine(runId: string, employeeId: string): Promise<PayrollLineRow | undefined> {
+  return await getDb().prepare(`SELECT ${PAYROLL_LINE_SELECT} WHERE l.run_id = ? AND l.employee_id = ?`).get(runId, employeeId) as unknown as PayrollLineRow | undefined;
 }
 
 /**
@@ -302,9 +302,9 @@ export function getPayrollLine(runId: string, employeeId: string): PayrollLineRo
  * a monthly salary slip exists even for an employee with no attendance
  * recorded that month (base salary, zero attendance).
  */
-export function computeRun(runId: string): PayrollLineRow[] {
+export async function computeRun(runId: string): Promise<PayrollLineRow[]> {
   const db = getDb();
-  const run = db.prepare("SELECT * FROM payroll_runs WHERE id = ?").get(runId) as
+  const run = await db.prepare("SELECT * FROM payroll_runs WHERE id = ?").get(runId) as
     | { id: string; company_id: string; month: number; year: number }
     | undefined;
   if (!run) throw new Error(`Payroll run not found: ${runId}`);
@@ -313,20 +313,20 @@ export function computeRun(runId: string): PayrollLineRow[] {
   const now = nowIso();
 
   // Release this run's applications first (recompute idempotency).
-  db.prepare("UPDATE employee_advances SET recovered_amount = 0, status = 'OPEN', recovered_in_run_id = NULL, updated_at = ? WHERE recovered_in_run_id = ?").run(now, runId);
-  db.prepare("UPDATE employee_deductions SET applied_in_run_id = NULL, updated_at = ? WHERE applied_in_run_id = ?").run(now, runId);
-  db.prepare("DELETE FROM payroll_lines WHERE run_id = ?").run(runId);
+  await db.prepare("UPDATE employee_advances SET recovered_amount = 0, status = 'OPEN', recovered_in_run_id = NULL, updated_at = ? WHERE recovered_in_run_id = ?").run(now, runId);
+  await db.prepare("UPDATE employee_deductions SET applied_in_run_id = NULL, updated_at = ? WHERE applied_in_run_id = ?").run(now, runId);
+  await db.prepare("DELETE FROM payroll_lines WHERE run_id = ?").run(runId);
 
-  const employees = db
+  const employees = await db
     .prepare("SELECT id FROM employees WHERE company_id = ? AND status != 'EXIT' ORDER BY employee_code")
     .all(run.company_id) as { id: string }[];
   for (const emp of employees) {
-    const baseSalary = getSalaryProfile(emp.id)?.base_salary ?? 0;
-    const totals = monthlyAttendanceTotals(emp.id, month, baseSalary);
+    const baseSalary = (await getSalaryProfile(emp.id))?.base_salary ?? 0;
+    const totals = await monthlyAttendanceTotals(emp.id, month, baseSalary);
 
     // Advances: full remaining balance of every open advance dated on or
     // before the run month-end is recovered by this run.
-    const advances = db
+    const advances = await db
       .prepare("SELECT id, amount, recovered_amount FROM employee_advances WHERE employee_id = ? AND status != 'RECOVERED' AND advance_date <= ?")
       .all(emp.id, end) as { id: string; amount: number; recovered_amount: number }[];
     let advanceRecovery = 0;
@@ -334,23 +334,23 @@ export function computeRun(runId: string): PayrollLineRow[] {
       const remaining = round2(a.amount - (a.recovered_amount || 0));
       if (remaining <= 0) continue;
       advanceRecovery += remaining;
-      db.prepare("UPDATE employee_advances SET recovered_amount = ?, status = 'RECOVERED', recovered_in_run_id = ?, updated_at = ? WHERE id = ?").run(
+      await db.prepare("UPDATE employee_advances SET recovered_amount = ?, status = 'RECOVERED', recovered_in_run_id = ?, updated_at = ? WHERE id = ?").run(
         round2(a.amount), runId, now, a.id
       );
     }
 
     // Deductions: those dated inside the run month, not yet applied.
-    const deductions = db
+    const deductions = await db
       .prepare("SELECT id, amount FROM employee_deductions WHERE employee_id = ? AND applied_in_run_id IS NULL AND deduction_date >= ? AND deduction_date <= ?")
       .all(emp.id, monthRange(month).start, end) as { id: string; amount: number }[];
     let otherDeductions = 0;
     for (const d of deductions) {
       otherDeductions += d.amount;
-      db.prepare("UPDATE employee_deductions SET applied_in_run_id = ?, updated_at = ? WHERE id = ?").run(runId, now, d.id);
+      await db.prepare("UPDATE employee_deductions SET applied_in_run_id = ?, updated_at = ? WHERE id = ?").run(runId, now, d.id);
     }
 
     const line = computePayrollLine({ baseSalary, totals, advanceRecovery: round2(advanceRecovery), otherDeductions: round2(otherDeductions) });
-    db.prepare(
+    await db.prepare(
       `INSERT INTO payroll_lines (id, run_id, employee_id, base_salary, present_days, absent_days,
          overtime_hours, overtime_amount, friday_duties, friday_amount, watchman_duties, watchman_double_days,
          watchman_amount, absence_deduction, advance_recovery, other_deductions, net_salary, created_at, updated_at)
@@ -361,7 +361,7 @@ export function computeRun(runId: string): PayrollLineRow[] {
       line.watchmanAmount, line.absenceDeduction, line.advanceRecovery, line.otherDeductions, line.netSalary, now, now
     );
   }
-  return getPayrollLines(runId);
+  return await getPayrollLines(runId);
 }
 
 /** Salary CSV format (designed in Chunk 2 — no existing format was

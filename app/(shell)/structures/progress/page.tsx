@@ -102,7 +102,7 @@ export default function ProgressPage() {
             <span className={`rounded px-2 py-0.5 text-xs ${statusBadge(s.status)}`}>{s.status_label}</span>
             <span className="text-sm text-slate-500">{s.type_label} · {s.location ?? "—"} · {s.total_weight} t</span>
             {NEXT[s.status] && (
-              <button className={btnPrimary} onClick={() => advance(s.id, null, NEXT[s.status]!.value, `${s.reference} → ${NEXT[s.status]!.label.replace("Mark ", "")}`)}>
+              <button className={btnPrimary} onClick={async () => await advance(s.id, null, NEXT[s.status]!.value, `${s.reference} → ${NEXT[s.status]!.label.replace("Mark ", "")}`)}>
                 {NEXT[s.status]!.label} (whole structure)
               </button>
             )}
@@ -118,7 +118,7 @@ export default function ProgressPage() {
                   <td>{sar(c.claimedTotal)}</td>
                   <td className="text-right">
                     {NEXT[c.status] && (
-                      <button className={btnSecondary} onClick={() => advance(s.id, c.componentId, NEXT[c.status]!.value, `${s.reference} → ${c.componentLabel} ${NEXT[c.status]!.label.replace("Mark ", "")}`)}>
+                      <button className={btnSecondary} onClick={async () => await advance(s.id, c.componentId, NEXT[c.status]!.value, `${s.reference} → ${c.componentLabel} ${NEXT[c.status]!.label.replace("Mark ", "")}`)}>
                         {NEXT[c.status]!.label}
                       </button>
                     )}

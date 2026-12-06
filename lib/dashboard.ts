@@ -107,8 +107,8 @@ function addDays(iso: string, n: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-function workingEmployees(): EmployeeRow[] {
-  return getDb()
+async function workingEmployees(): Promise<EmployeeRow[]> {
+  return await getDb()
     .prepare("SELECT e.*, c.name AS company_name, p.name AS project_name, o.label AS occupation_label FROM employees e LEFT JOIN companies c ON c.id = e.company_id LEFT JOIN projects p ON p.id = e.project_id LEFT JOIN master_list_values o ON o.id = e.occupation_id WHERE e.status = 'WORKING' ORDER BY e.employee_code")
     .all() as unknown as EmployeeRow[];
 }
@@ -118,11 +118,11 @@ function workingEmployees(): EmployeeRow[] {
 // Exit; missing documents; expiry alerts)
 // ---------------------------------------------------------------------------
 
-function hrSections(month: string): DashboardSection[] {
+async function hrSections(month: string): Promise<DashboardSection[]> {
   const db = getDb();
-  const counts = (db.prepare(
+  const counts = ((await db.prepare(
     "SELECT status, COUNT(*) AS n FROM employees GROUP BY status"
-  ).all() as { status: string; n: number }[]).reduce<Record<string, number>>((m, r) => {
+  ).all()) as { status: string; n: number }[]).reduce<Record<string, number>>((m, r) => {
     m[r.status] = r.n;
     return m;
   }, {});
@@ -138,9 +138,9 @@ function hrSections(month: string): DashboardSection[] {
   const windowFrom = addDays(today, -7);
   const windowDays = workingDays(windowFrom, windowTo);
   const gapEmployees: { employee: EmployeeRow; missing: string[] }[] = [];
-  for (const emp of workingEmployees()) {
+  for (const emp of await workingEmployees()) {
     const recorded = new Set(
-      (db.prepare("SELECT work_date FROM employee_attendance WHERE employee_id = ? AND work_date >= ? AND work_date <= ?").all(emp.id, windowFrom, windowTo) as { work_date: string }[]).map((r) => r.work_date)
+      ((await db.prepare("SELECT work_date FROM employee_attendance WHERE employee_id = ? AND work_date >= ? AND work_date <= ?").all(emp.id, windowFrom, windowTo)) as { work_date: string }[]).map((r) => r.work_date)
     );
     const missing = windowDays.filter((d) => !recorded.has(d));
     if (missing.length > 0) gapEmployees.push({ employee: emp, missing });
@@ -150,14 +150,14 @@ function hrSections(month: string): DashboardSection[] {
   // --- Missing required documents (lib/hr.ts — same rule as the
   // Documents page: WORKING employees only). ---
   const missing: { employee: EmployeeRow; labels: string[] }[] = [];
-  for (const emp of workingEmployees()) {
-    const labels = missingRequiredDocuments(emp).map((m) => m.label);
+  for (const emp of await workingEmployees()) {
+    const labels = (await missingRequiredDocuments(emp)).map((m) => m.label);
     if (labels.length > 0) missing.push({ employee: emp, labels });
   }
   const missingItems = missing.reduce((s, m) => s + m.labels.length, 0);
 
   // --- Expiry alerts (30-day engine, lib/hr.ts + lib/expiry.ts). ---
-  const docs = (db.prepare("SELECT d.*, e.full_name AS employee_name, e.employee_code AS employee_code, t.label AS document_type_label FROM employee_documents d LEFT JOIN employees e ON e.id = d.employee_id LEFT JOIN master_list_values t ON t.id = d.document_type_id WHERE d.is_active = 1").all() as unknown as Parameters<typeof withExpiry>[0][]).map(withExpiry);
+  const docs = ((await db.prepare("SELECT d.*, e.full_name AS employee_name, e.employee_code AS employee_code, t.label AS document_type_label FROM employee_documents d LEFT JOIN employees e ON e.id = d.employee_id LEFT JOIN master_list_values t ON t.id = d.document_type_id WHERE d.is_active = 1").all()) as unknown as Parameters<typeof withExpiry>[0][]).map(withExpiry);
   const byState = { expired: 0, urgent: 0, expiringSoon: 0, expiresToday: 0, normal: 0 };
   for (const d of docs) {
     if (d.state === "Expired") byState.expired += 1;
@@ -248,22 +248,22 @@ function hrSections(month: string): DashboardSection[] {
 // lib/equipment.ts and lib/ledger.ts, never recomputed here.
 // ---------------------------------------------------------------------------
 
-function financeSections(month: string): DashboardSection[] {
+async function financeSections(month: string): Promise<DashboardSection[]> {
   const db = getDb();
 
   // --- Petty cash (lib/finance.ts allocationBalance). ---
-  const allocs = listAllocations();
+  const allocs = await listAllocations();
   const allocated = round2(allocs.reduce((s, a) => s + a.amount, 0));
   const spent = round2(allocs.reduce((s, a) => s + a.balance.spent, 0));
   const remaining = round2(allocs.reduce((s, a) => s + a.balance.remaining, 0));
 
   // --- Expenses this month (lib/finance.ts monthlyExpenseTotals). ---
-  const exp = monthlyExpenseTotals(month);
-  const gandaTotal = round2(listExpenses({ month, kind: "ganda" }).reduce((s, e) => s + e.total_amount, 0));
-  const projectTotal = round2(listExpenses({ month, kind: "project" }).reduce((s, e) => s + e.total_amount, 0));
+  const exp = await monthlyExpenseTotals(month);
+  const gandaTotal = round2((await listExpenses({ month, kind: "ganda" })).reduce((s, e) => s + e.total_amount, 0));
+  const projectTotal = round2((await listExpenses({ month, kind: "project" })).reduce((s, e) => s + e.total_amount, 0));
 
   // --- Worker advances outstanding (amount − recovered). ---
-  const advances = db
+  const advances = await db
     .prepare(
       `SELECT a.*, e.full_name AS employee_name, e.employee_code AS employee_code
        FROM employee_advances a LEFT JOIN employees e ON e.id = a.employee_id
@@ -271,7 +271,7 @@ function financeSections(month: string): DashboardSection[] {
     )
     .all() as Record<string, unknown>[];
   const advancesOutstanding = round2(advances.reduce((s, a) => s + (Number(a.amount ?? 0) - Number(a.recovered_amount ?? 0)), 0));
-  const deductions = db
+  const deductions = await db
     .prepare(
       `SELECT d.*, e.full_name AS employee_name, e.employee_code AS employee_code, t.label AS deduction_type_label
        FROM employee_deductions d LEFT JOIN employees e ON e.id = d.employee_id
@@ -282,7 +282,7 @@ function financeSections(month: string): DashboardSection[] {
   const deductionsOpen = round2(deductions.reduce((s, d) => s + Number(d.amount ?? 0), 0));
 
   // --- Payroll: latest run (none seeded yet — the section says so). ---
-  const latestRun = db
+  const latestRun = await db
     .prepare("SELECT r.*, c.name AS company_name FROM payroll_runs r LEFT JOIN companies c ON c.id = r.company_id ORDER BY r.year DESC, r.month DESC LIMIT 1")
     .get() as Record<string, unknown> | undefined;
   let payrollKpis: DashboardKpi[];
@@ -290,11 +290,11 @@ function financeSections(month: string): DashboardSection[] {
   if (!latestRun) {
     payrollKpis = [
       { label: "Latest payroll run", value: "No run yet", sub: "no payroll run recorded", href: "/finance/payroll" },
-      { label: "Employees on salary", value: `${(db.prepare("SELECT COUNT(*) AS n FROM salary_profiles").get() as { n: number }).n}`, sub: "salary profiles set", href: "/finance/payroll" },
+      { label: "Employees on salary", value: `${((await db.prepare("SELECT COUNT(*) AS n FROM salary_profiles").get()) as { n: number }).n}`, sub: "salary profiles set", href: "/finance/payroll" },
     ];
   } else {
     const runMonth = `${latestRun.year}-${String(latestRun.month as number).padStart(2, "0")}`;
-    const lines = getPayrollLines(String(latestRun.id));
+    const lines = await getPayrollLines(String(latestRun.id));
     const netTotal = round2(lines.reduce((s, l) => s + l.net_salary, 0));
     payrollKpis = [
       { label: "Latest payroll run", value: monthLabel(runMonth), sub: `${String(latestRun.status)} · ${String(latestRun.company_name ?? "")}`, href: "/finance/payroll" },
@@ -309,8 +309,8 @@ function financeSections(month: string): DashboardSection[] {
   }
 
   // --- Vendor balances (lib/equipment.ts vendorAccount, current month). ---
-  const vendors = listVendors();
-  const vendorRows = vendors.map((v) => ({ vendor: v, account: vendorAccount(v.id, month) }));
+  const vendors = await listVendors();
+  const vendorRows = await Promise.all(vendors.map(async (v) => ({ vendor: v, account: await vendorAccount(v.id, month) })));
   const vendorPayable = round2(vendorRows.reduce((s, r) => s + r.account.payable, 0));
   const vendorPaid = round2(vendorRows.reduce((s, r) => s + r.account.paid, 0));
   const vendorBalance = round2(vendorRows.reduce((s, r) => s + r.account.balance, 0));
@@ -322,8 +322,8 @@ function financeSections(month: string): DashboardSection[] {
   // costs 20,500, result 4,500, G&A 4,500, company result 0). An
   // unfiltered companyPnl() would also pull in the Jan 2027 advance
   // (SAR 500, dated after the current month) and read −500.
-  const pnl = companyPnl({ month });
-  const moneyMonth = monthlyLedger(month);
+  const pnl = await companyPnl({ month });
+  const moneyMonth = await monthlyLedger(month);
 
   return [
     {
@@ -442,30 +442,32 @@ function financeSections(month: string): DashboardSection[] {
 // low stock; structure progress)
 // ---------------------------------------------------------------------------
 
-function adminSections(month: string): DashboardSection[] {
+async function adminSections(month: string): Promise<DashboardSection[]> {
   const db = getDb();
 
   // --- Equipment utilisation (lib/equipment.ts monthlyEquipmentTotals). ---
-  const equipment = listEquipment();
-  const totals = equipment.map((e) => ({ equipment: e, t: monthlyEquipmentTotals(e.id, month) }));
+  const equipment = await listEquipment();
+  const totals = await Promise.all(equipment.map(async (e) => ({ equipment: e, t: await monthlyEquipmentTotals(e.id, month) })));
   const used = totals.reduce((s, r) => s + r.t.usedDays, 0);
   const idle = totals.reduce((s, r) => s + r.t.idleDays, 0);
   const down = totals.reduce((s, r) => s + r.t.downDays, 0);
   const counted = used + idle + down;
   const utilisation = counted === 0 ? null : round2((used / counted) * 100);
-  const idleExpense = round2(totals.reduce((s, r) => {
-    const ts = getTimesheetSnapshotFor(r.equipment.id, month);
-    return s + (ts ? ts.idleExpense : 0);
-  }, 0));
+  const idleExpense = round2((await Promise.all(totals.map(async (r) => {
+    const ts = await getTimesheetSnapshotFor(r.equipment.id, month);
+    return ts ? ts.idleExpense : 0;
+  }))).reduce((s, x) => s + x, 0));
 
   // --- Timesheets: generated snapshots vs equipment with attendance. ---
-  const withAttendance = (db.prepare(
+  const withAttendance = ((await db.prepare(
     "SELECT COUNT(DISTINCT equipment_id) AS n FROM equipment_attendance WHERE work_date >= ? AND work_date <= ?"
-  ).get(`${month}-01`, `${month}-31`) as { n: number }).n;
-  const snapshots = equipment.filter((e) => getTimesheetSnapshotFor(e.id, month)).length;
+  ).get(`${month}-01`, `${month}-31`)) as { n: number }).n;
+  const snapshotFlags = await Promise.all(equipment.map(async (e) => await getTimesheetSnapshotFor(e.id, month)));
+  const snapshots = snapshotFlags.filter(Boolean).length;
+  const missingTimesheetEquipment = equipment.filter((_, i) => !snapshotFlags[i]);
 
   // --- Compliance-document expiry (lib/equipment.ts equipmentCompliance). ---
-  const compliance = equipment.map((e) => ({ equipment: e, c: equipmentCompliance(e.id) }));
+  const compliance = await Promise.all(equipment.map(async (e) => ({ equipment: e, c: await equipmentCompliance(e.id) })));
   const compExpired = compliance.reduce((s, r) => s + r.c.expired, 0);
   const compUrgent = compliance.reduce((s, r) => s + r.c.urgent, 0);
   const compSoon = compliance.reduce((s, r) => s + r.c.expiringSoon, 0);
@@ -477,22 +479,22 @@ function adminSections(month: string): DashboardSection[] {
   );
 
   // --- Stock levels + low stock (lib/inventory.ts stockRegister). ---
-  const stock = stockRegister();
+  const stock = await stockRegister();
   const lowStock = stock.filter((r) => r.low_stock);
   const stockBalanceTotal = round2(stock.reduce((s, r) => s + r.balance, 0));
 
   // --- Issued items this month + employee holdings. ---
-  const issues = listIssues({ month });
+  const issues = await listIssues({ month });
   const issuedQty = round2(issues.reduce((s, i) => s + i.quantity, 0));
-  const holdings = employeeHoldings();
+  const holdings = await employeeHoldings();
   const heldQty = round2(holdings.reduce((s, h) => s + h.held, 0));
 
   // --- Structure progress (lib/structures.ts). ---
-  const structures = listStructures().map(structureWithProgress);
+  const structures = await Promise.all((await listStructures()).map(structureWithProgress));
   const complete = structures.filter((s) => s.status === "COMPLETE").length;
   const partial = structures.filter((s) => s.status === "PARTIALLY_COMPLETE").length;
   const notStarted = structures.filter((s) => s.status === "NOT_STARTED").length;
-  const claimedTotal = round2(structures.reduce((s, st) => s + claimTotalFor(st.id, null), 0));
+  const claimedTotal = round2((await Promise.all(structures.map(async (st) => await claimTotalFor(st.id, null)))).reduce((s, x) => s + x, 0));
 
   return [
     {
@@ -524,8 +526,7 @@ function adminSections(month: string): DashboardSection[] {
         { label: "Equipment with attendance", value: `${withAttendance}`, sub: monthLabel(month), href: "/equipment/attendance/monthly" },
         { label: "Idle expense (snapshotted)", value: sar(idleExpense), sub: "owned idle cost in snapshots", href: "/equipment/timesheets" },
       ],
-      items: equipment
-        .filter((e) => !getTimesheetSnapshotFor(e.id, month))
+      items: missingTimesheetEquipment
         .map((e) => ({
           label: `${e.equipment_code ?? "?"} — timesheet not generated`,
           detail: `No snapshot for ${monthLabel(month)} yet`,
@@ -613,28 +614,28 @@ function adminSections(month: string): DashboardSection[] {
 // Finance and Admin sections above — the full picture.
 // ---------------------------------------------------------------------------
 
-function chiefSections(month: string): DashboardSection[] {
+async function chiefSections(month: string): Promise<DashboardSection[]> {
   const db = getDb();
-  const companies = db.prepare("SELECT id, name, status FROM companies ORDER BY name").all() as { id: string; name: string; status: string }[];
+  const companies = await db.prepare("SELECT id, name, status FROM companies ORDER BY name").all() as { id: string; name: string; status: string }[];
   // Month-scoped, like the Finance P&L section: the Dec 2026
   // consolidated result is 0 (see the note in financeSections — an
   // unfiltered roll-up would pull in the Jan 2027 advance and read −500).
-  const pnl = companyPnl({ month });
-  const consolidated = consolidatedPnl({ month });
-  const moneyMonth = monthlyLedger(month);
+  const pnl = await companyPnl({ month });
+  const consolidated = await consolidatedPnl({ month });
+  const moneyMonth = await monthlyLedger(month);
 
   // Per-company workforce / equipment / structure counts.
-  const companyItems: DashboardItem[] = companies.map((c) => {
-    const emps = (db.prepare("SELECT COUNT(*) AS n FROM employees WHERE company_id = ?").get(c.id) as { n: number }).n;
-    const eq = (db.prepare("SELECT COUNT(*) AS n FROM equipment WHERE company_id = ?").get(c.id) as { n: number }).n;
-    const st = (db.prepare("SELECT COUNT(*) AS n FROM structures WHERE company_id = ?").get(c.id) as { n: number }).n;
+  const companyItems: DashboardItem[] = await Promise.all(companies.map(async (c) => {
+    const emps = ((await db.prepare("SELECT COUNT(*) AS n FROM employees WHERE company_id = ?").get(c.id)) as { n: number }).n;
+    const eq = ((await db.prepare("SELECT COUNT(*) AS n FROM equipment WHERE company_id = ?").get(c.id)) as { n: number }).n;
+    const st = ((await db.prepare("SELECT COUNT(*) AS n FROM structures WHERE company_id = ?").get(c.id)) as { n: number }).n;
     const row = pnl.companies.find((p) => p.companyId === c.id);
     return {
       label: `${c.name} (${c.status})`,
       detail: `${emps} employees · ${eq} equipment · ${st} structures · result ${sar(row?.result ?? 0)}`,
       href: "/company",
     };
-  });
+  }));
   for (const name of UNSEEDED_COMPANIES) {
     if (!companies.some((c) => c.name === name)) {
       companyItems.push({ label: `${name} — not set up yet`, detail: "No company record, no transactions", href: "/company" });
@@ -642,18 +643,18 @@ function chiefSections(month: string): DashboardSection[] {
   }
 
   // Approvals by status + pending list.
-  const approvalCounts = (db.prepare("SELECT status, COUNT(*) AS n FROM approval_requests GROUP BY status").all() as { status: string; n: number }[]).reduce<Record<string, number>>((m, r) => {
+  const approvalCounts = ((await db.prepare("SELECT status, COUNT(*) AS n FROM approval_requests GROUP BY status").all()) as { status: string; n: number }[]).reduce<Record<string, number>>((m, r) => {
     m[r.status] = r.n;
     return m;
   }, {});
-  const pending = db
+  const pending = await db
     .prepare("SELECT * FROM approval_requests WHERE status = 'PENDING' ORDER BY created_at DESC LIMIT 5")
     .all() as Record<string, unknown>[];
 
   // Expiry alerts across all three document registers.
-  const empDocs = getDb().prepare("SELECT expiry_date FROM employee_documents WHERE is_active = 1 AND expiry_date IS NOT NULL").all() as { expiry_date: string }[];
-  const compDocs = listCompanyDocuments({});
-  const eqDocs = db.prepare("SELECT expiry_date FROM equipment_documents WHERE is_active = 1 AND expiry_date IS NOT NULL").all() as { expiry_date: string }[];
+  const empDocs = await getDb().prepare("SELECT expiry_date FROM employee_documents WHERE is_active = 1 AND expiry_date IS NOT NULL").all() as { expiry_date: string }[];
+  const compDocs = await listCompanyDocuments({});
+  const eqDocs = await db.prepare("SELECT expiry_date FROM equipment_documents WHERE is_active = 1 AND expiry_date IS NOT NULL").all() as { expiry_date: string }[];
   const allExpiry = [
     ...empDocs.map((d) => ({ kind: "Employee", expiry: d.expiry_date })),
     ...compDocs.documents.filter((d) => d.expiry_date).map((d) => ({ kind: "Company", expiry: d.expiry_date as string })),
@@ -668,11 +669,11 @@ function chiefSections(month: string): DashboardSection[] {
   }
 
   // Audit activity.
-  const auditTotal = (db.prepare("SELECT COUNT(*) AS n FROM audit_events").get() as { n: number }).n;
+  const auditTotal = ((await db.prepare("SELECT COUNT(*) AS n FROM audit_events").get()) as { n: number }).n;
   const [ay, am] = month.split("-").map(Number);
   const nextMonth = am === 12 ? `${ay + 1}-01` : `${ay}-${String(am + 1).padStart(2, "0")}`;
-  const auditMonth = (db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE created_at >= ? AND created_at < ?").get(`${month}-01T00:00:00.000Z`, `${nextMonth}-01T00:00:00.000Z`) as { n: number }).n;
-  const actors = (db.prepare("SELECT COUNT(DISTINCT actor_id) AS n FROM audit_events").get() as { n: number }).n;
+  const auditMonth = ((await db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE created_at >= ? AND created_at < ?").get(`${month}-01T00:00:00.000Z`, `${nextMonth}-01T00:00:00.000Z`)) as { n: number }).n;
+  const actors = ((await db.prepare("SELECT COUNT(DISTINCT actor_id) AS n FROM audit_events").get()) as { n: number }).n;
 
   return [
     {
@@ -682,8 +683,8 @@ function chiefSections(month: string): DashboardSection[] {
       href: "/company",
       kpis: [
         { label: "Companies", value: `${companies.length}`, sub: "seeded companies", href: "/company" },
-        { label: "Projects", value: `${(db.prepare("SELECT COUNT(*) AS n FROM projects").get() as { n: number }).n}`, sub: "all companies", href: "/company/projects" },
-        { label: "Active users", value: `${(db.prepare("SELECT COUNT(*) AS n FROM users WHERE status = 'ACTIVE'").get() as { n: number }).n}`, sub: "of 4 seeded users", href: "/administration/users" },
+        { label: "Projects", value: `${((await db.prepare("SELECT COUNT(*) AS n FROM projects").get()) as { n: number }).n}`, sub: "all companies", href: "/company/projects" },
+        { label: "Active users", value: `${((await db.prepare("SELECT COUNT(*) AS n FROM users WHERE status = 'ACTIVE'").get()) as { n: number }).n}`, sub: "of 4 seeded users", href: "/administration/users" },
       ],
       items: companyItems,
     },
@@ -747,22 +748,22 @@ function chiefSections(month: string): DashboardSection[] {
 /** The dashboard for one role — server-side filtering: the returned
  *  sections are ONLY the ones this role may see. Chief Admin sees the
  *  HR, Finance and Admin sections plus the Chief Admin sections. */
-export function dashboardForRole(role: Role, user: { name: string; username: string }): DashboardData {
+export async function dashboardForRole(role: Role, user: { name: string; username: string }): Promise<DashboardData> {
   const month = currentMonth();
   const db = getDb();
   const sections: DashboardSection[] = [];
-  if (role === "HR" || role === "CHIEF_ADMIN") sections.push(...hrSections(month));
-  if (role === "FINANCE" || role === "CHIEF_ADMIN") sections.push(...financeSections(month));
-  if (role === "ADMIN" || role === "CHIEF_ADMIN") sections.push(...adminSections(month));
-  if (role === "CHIEF_ADMIN") sections.push(...chiefSections(month));
+  if (role === "HR" || role === "CHIEF_ADMIN") sections.push(...await hrSections(month));
+  if (role === "FINANCE" || role === "CHIEF_ADMIN") sections.push(...await financeSections(month));
+  if (role === "ADMIN" || role === "CHIEF_ADMIN") sections.push(...await adminSections(month));
+  if (role === "CHIEF_ADMIN") sections.push(...await chiefSections(month));
 
   const counts = {
-    companies: (db.prepare("SELECT COUNT(*) AS n FROM companies").get() as { n: number }).n,
-    projects: (db.prepare("SELECT COUNT(*) AS n FROM projects").get() as { n: number }).n,
-    users: (db.prepare("SELECT COUNT(*) AS n FROM users WHERE status='ACTIVE'").get() as { n: number }).n,
-    pendingApprovals: (db.prepare("SELECT COUNT(*) AS n FROM approval_requests WHERE status='PENDING'").get() as { n: number }).n,
-    auditEvents: (db.prepare("SELECT COUNT(*) AS n FROM audit_events").get() as { n: number }).n,
+    companies: ((await db.prepare("SELECT COUNT(*) AS n FROM companies").get()) as { n: number }).n,
+    projects: ((await db.prepare("SELECT COUNT(*) AS n FROM projects").get()) as { n: number }).n,
+    users: ((await db.prepare("SELECT COUNT(*) AS n FROM users WHERE status='ACTIVE'").get()) as { n: number }).n,
+    pendingApprovals: ((await db.prepare("SELECT COUNT(*) AS n FROM approval_requests WHERE status='PENDING'").get()) as { n: number }).n,
+    auditEvents: ((await db.prepare("SELECT COUNT(*) AS n FROM audit_events").get()) as { n: number }).n,
   };
-  const recentActivity = db.prepare("SELECT * FROM audit_events ORDER BY created_at DESC LIMIT 6").all() as Record<string, unknown>[];
+  const recentActivity = await db.prepare("SELECT * FROM audit_events ORDER BY created_at DESC LIMIT 6").all() as Record<string, unknown>[];
   return { role, user, month, monthLabel: monthLabel(month), sections, counts, recentActivity };
 }

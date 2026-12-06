@@ -17,9 +17,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const auth = await requireRoles([...ROLES]);
   if ("response" in auth) return auth.response;
   const { id } = await params;
-  const vendor = getVendor(id);
+  const vendor = await getVendor(id);
   if (!vendor) return error("Vendor not found", 404);
-  const payments = getDb().prepare(
+  const payments = await getDb().prepare(
     `SELECT p.*, m.label AS payment_method_label FROM vendor_payments p
      LEFT JOIN master_list_values m ON m.id = p.payment_method_id
      WHERE p.vendor_id = ? ORDER BY p.payment_date DESC, p.created_at DESC`
@@ -31,7 +31,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const auth = await requireRoles([...ROLES]);
   if ("response" in auth) return auth.response;
   const { id } = await params;
-  const vendor = getVendor(id);
+  const vendor = await getVendor(id);
   if (!vendor) return error("Vendor not found", 404);
   const body = await req.json().catch(() => ({}));
   const month = String(body.month || "");
@@ -41,8 +41,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const amount = Number(body.amount);
   if (!Number.isFinite(amount) || amount <= 0) return error("amount must be more than 0", 400);
   const paymentMethodId = String(body.paymentMethodId || "");
-  if (!validMasterValue(paymentMethodId, "PAYMENT_METHOD")) return error("Payment method is required (an active Payment methods value)", 400);
-  const account = vendorAccount(id, month);
+  if (!await validMasterValue(paymentMethodId, "PAYMENT_METHOD")) return error("Payment method is required (an active Payment methods value)", 400);
+  const account = await vendorAccount(id, month);
   const remaining = round2(account.payable - account.paid);
   if (amount > remaining) {
     return error(`Payment of SAR ${amount} exceeds the remaining balance of SAR ${remaining} for ${monthLabel(month)} — record a smaller payment`, 400);
@@ -50,7 +50,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const db = getDb();
   const now = nowIso();
   const payId = cuid();
-  db.prepare(
+  await db.prepare(
     `INSERT INTO vendor_payments (id, vendor_id, month, payment_date, amount, payment_method_id, reference, notes, created_by_id, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
@@ -60,14 +60,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     auth.user.id, now, now
   );
   // Consume the prior advances that were part of this month's payable.
-  db.prepare(
+  await db.prepare(
     "UPDATE vendor_advances SET applied_in_month = ?, updated_at = ? WHERE vendor_id = ? AND advance_date <= ? AND (applied_in_month IS NULL OR applied_in_month = ?)"
   ).run(month, now, id, monthRange(month).end, month);
-  writeAudit({
+  await writeAudit({
     actor: auth.user, action: "CREATE", recordType: "VendorPayment", recordId: payId,
-    summary: `Paid SAR ${amount} to vendor ${vendor.name} for ${monthLabel(month)} rent (${masterValueLabel(paymentMethodId) ?? ""}); balance SAR ${round2(remaining - amount)}`,
+    summary: `Paid SAR ${amount} to vendor ${vendor.name} for ${monthLabel(month)} rent (${await masterValueLabel(paymentMethodId) ?? ""}); balance SAR ${round2(remaining - amount)}`,
     newValue: { amount, month, date },
   });
-  const payment = db.prepare("SELECT * FROM vendor_payments WHERE id = ?").get(payId);
-  return json({ payment, account: vendorAccount(id, month) }, 201);
+  const payment = await db.prepare("SELECT * FROM vendor_payments WHERE id = ?").get(payId);
+  return json({ payment, account: await vendorAccount(id, month) }, 201);
 }
