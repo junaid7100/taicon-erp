@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Card, PageHeader, btnSecondary, inputCls, labelCls } from "@/components/ui";
+import { ChartCard, HBarChart } from "@/components/charts";
 
 interface PnlRevenueBreakdown { claims: number; externalRentalIncome: number; manualOther: number; total: number }
 interface PnlCostBreakdown { payroll: number; externalRental: number; ownedInternalCost: number; pettyCash: number; direct: number; inventory: number; manualOther: number; total: number }
@@ -65,6 +66,12 @@ export default function ProjectPnlPage() {
       <PageHeader title="Project P&L" subtitle="Project Profit/Loss = Project Revenue − Project Costs (spec §14.1). Built from the same ledger view as the money-in/out statement, so P&L and ledger can never disagree. G&A is shown separately and never enters a project row.">
         <Link className={btnSecondary} href="/reports/company-pnl">Company P&L</Link>
       </PageHeader>
+
+      <div className="mb-5">
+        <ChartCard title="Revenue vs costs by project" subtitle="Selected period, SAR" empty={projects.length === 0}>
+          <HBarChart money data={projects.map((p) => ({ label: p.projectName, a: p.revenue.total, b: p.costs.total, aLabel: "Revenue", bLabel: "Costs" }))} />
+        </ChartCard>
+      </div>
 
       <div className="mb-5 flex flex-wrap gap-2">
         <span className="flex gap-2">

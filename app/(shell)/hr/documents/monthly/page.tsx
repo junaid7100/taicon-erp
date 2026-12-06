@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Card, PageHeader, btnSecondary, inputCls } from "@/components/ui";
+import { CHART, ChartCard, DonutChart } from "@/components/charts";
 import { formatDateShort } from "@/lib/dates";
 
 interface Doc {
@@ -52,6 +53,19 @@ export default function ExpiryTimelinePage() {
         <a className={btnSecondary} href={`/api/exports/hr?format=xlsx&kind=expiry&month=${month}`}>Excel</a>
         <a className={btnSecondary} href={`/api/exports/hr?format=pdf&kind=expiry&month=${month}`}>PDF</a>
       </PageHeader>
+
+      <div className="mb-5">
+        <ChartCard title="Documents due this month" empty={summary.due + summary.stillValid + summary.lapsed === 0}>
+          <DonutChart
+            centerLabel="documents"
+            data={[
+              { name: "Still valid", value: summary.stillValid, color: CHART.teal },
+              { name: "Due", value: summary.due, color: CHART.amber },
+              { name: "Lapsed", value: summary.lapsed, color: CHART.red },
+            ]}
+          />
+        </ChartCard>
+      </div>
 
       <Card className="mb-5 p-4">
         <label className="mb-1 block text-xs font-medium uppercase tracking-wide text-slate-500">Month</label>

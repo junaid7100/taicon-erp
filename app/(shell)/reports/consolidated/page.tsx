@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Card, PageHeader, btnSecondary, inputCls, labelCls } from "@/components/ui";
+import { ChartCard, HBarChart } from "@/components/charts";
 
 interface ConsolidatedRow {
   companyId: string | null; companyName: string; hasData: boolean;
@@ -42,6 +43,12 @@ export default function ConsolidatedPage() {
       <PageHeader title="Consolidated" subtitle="Management roll-up of TAICON + BTIC + Island (spec §14.3). This never merges the legal entities — each company's result stays its own, and the total is only the sum of the company results.">
         <Link className={btnSecondary} href="/reports/company-pnl">Company P&L</Link>
       </PageHeader>
+
+      <div className="mb-5">
+        <ChartCard title="Revenue vs costs by company" subtitle="Selected period, SAR" empty={companies.length === 0}>
+          <HBarChart money data={companies.map((c) => ({ label: c.companyName, a: c.revenue, b: c.costs, aLabel: "Revenue", bLabel: "Costs" }))} />
+        </ChartCard>
+      </div>
 
       <div className="mb-5 flex flex-wrap gap-2">
         <span className="flex gap-2">

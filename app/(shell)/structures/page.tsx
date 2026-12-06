@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Card, PageHeader, btnPrimary, btnSecondary, inputCls, labelCls } from "@/components/ui";
+import { CHART, ChartCard, DonutChart, HBarChart } from "@/components/charts";
 import { formatDateShort } from "@/lib/dates";
 
 interface ComponentLink { component_id: string; component_label: string | null; planned_weight: number }
@@ -92,6 +93,26 @@ export default function StructuresPage() {
         <a className={btnSecondary} href="/api/exports/structures?format=xlsx&kind=structures">Excel</a>
         <a className={btnSecondary} href="/api/exports/structures?format=pdf&kind=structures">PDF</a>
       </PageHeader>
+      <div className="mb-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <ChartCard title="Structures by status" empty={structures.length === 0}>
+          <DonutChart
+            centerLabel="structures"
+            data={[
+              { name: "Complete", value: structures.filter((s) => s.status === "COMPLETE").length, color: CHART.teal },
+              { name: "Partially complete", value: structures.filter((s) => s.status === "PARTIALLY_COMPLETE").length, color: CHART.amber },
+              { name: "Not started", value: structures.filter((s) => s.status !== "COMPLETE" && s.status !== "PARTIALLY_COMPLETE").length, color: CHART.slate },
+            ]}
+          />
+        </ChartCard>
+        <ChartCard title="Claimed per structure" subtitle="Claimed revenue, SAR" empty={structures.filter((s) => (s.claimed_total ?? 0) > 0).length === 0}>
+          <HBarChart
+            money
+            data={structures
+              .filter((s) => (s.claimed_total ?? 0) > 0)
+              .map((s) => ({ label: s.reference, a: s.claimed_total ?? 0, aLabel: "Claimed" }))}
+          />
+        </ChartCard>
+      </div>
       <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-6">
         <Card><div className="text-xs text-slate-500">Structures</div><div className="text-xl font-semibold">{totals.structures}</div></Card>
         <Card><div className="text-xs text-slate-500">Active</div><div className="text-xl font-semibold">{totals.active}</div></Card>

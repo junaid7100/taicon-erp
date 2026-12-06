@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Card, PageHeader, btnPrimary, btnSecondary, inputCls, labelCls } from "@/components/ui";
+import { ChartCard, PayrollTrendChart } from "@/components/charts";
 
 interface Run { id: string; company_id: string; company_name: string | null; month: number; year: number; monthLabel: string; status: string; line_count: number; total_base: number; total_net: number }
 interface Line {
@@ -116,6 +117,19 @@ export default function PayrollPage() {
         <Link className={btnSecondary} href="/finance/payroll/monthly">Monthly view</Link>
         <Link className={btnSecondary} href="/finance/advances-deductions">Advances &amp; deductions</Link>
       </PageHeader>
+
+      <div className="mb-5">
+        <ChartCard title="Payroll totals over time" subtitle="Net payroll per run month" empty={runs.length === 0}>
+          <PayrollTrendChart
+            data={[...runs]
+              .sort((a, b) => a.year - b.year || a.month - b.month)
+              .map((r) => {
+                const [monthName, year] = r.monthLabel.split(" ");
+                return { label: `${(monthName || "").slice(0, 3)} ${(year || "").slice(2)}`, totalNet: r.total_net };
+              })}
+          />
+        </ChartCard>
+      </div>
 
       {error && <Card className="mb-5 border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</Card>}
       {notice && <Card className="mb-5 border-teal-200 bg-teal-50 p-4 text-sm text-teal-800">{notice}</Card>}

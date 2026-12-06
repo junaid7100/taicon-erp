@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Card, PageHeader, btnSecondary, inputCls, labelCls } from "@/components/ui";
+import { ChartCard, AttendanceTrendChart } from "@/components/charts";
 
 interface Totals {
   employeeId: string; employeeCode: string | null; employeeName: string | null;
@@ -24,6 +25,7 @@ export default function MonthlyAttendancePage() {
   const [projects, setProjects] = useState<Option[]>([]);
   const [projectId, setProjectId] = useState("");
   const [totals, setTotals] = useState<Totals[]>([]);
+  const [trends, setTrends] = useState<{ label: string; present: number; absent: number }[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -33,6 +35,11 @@ export default function MonthlyAttendancePage() {
     if (projectId) q.set("projectId", projectId);
     fetch(`/api/hr/attendance/monthly?${q}`).then((r) => r.json()).then((d) => setTotals(d.totals || [])).catch(() => {}).finally(() => setLoading(false));
   }, [month, companyId, projectId]);
+  useEffect(() => {
+    const q = new URLSearchParams({ months: "6" });
+    if (companyId) q.set("companyId", companyId);
+    fetch(`/api/reports/trends?${q}`).then((r) => r.json()).then((d) => setTrends(d.attendance || [])).catch(() => {});
+  }, [companyId]);
   useEffect(() => {
     fetch("/api/companies").then((r) => r.json()).then((d) => { setCompanies(d.companies || []); if (d.companies?.[0]) setCompanyId(d.companies[0].id); }).catch(() => {});
     fetch("/api/projects").then((r) => r.json()).then((d) => setProjects(d.projects || [])).catch(() => {});
@@ -50,6 +57,12 @@ export default function MonthlyAttendancePage() {
         <a className={btnSecondary} href={`/api/exports/hr?format=xlsx&kind=attendance&month=${month}`}>Excel</a>
         <a className={btnSecondary} href={`/api/exports/hr?format=pdf&kind=attendance&month=${month}`}>PDF</a>
       </PageHeader>
+
+      <div className="mb-5">
+        <ChartCard title="Attendance trend" subtitle="Present vs absent days, last 6 months" empty={trends.length === 0 || trends.every((t) => t.present + t.absent === 0)}>
+          <AttendanceTrendChart data={trends} />
+        </ChartCard>
+      </div>
 
       <Card className="mb-5 p-4">
         <div className="grid gap-3 md:grid-cols-3">

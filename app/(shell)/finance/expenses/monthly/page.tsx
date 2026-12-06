@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Card, PageHeader, btnSecondary, inputCls, labelCls } from "@/components/ui";
+import { ChartCard, DailyTotalsChart } from "@/components/charts";
 import { formatDateShort } from "@/lib/dates";
 
 interface Summary {
@@ -52,6 +53,12 @@ export default function MonthlyExpensesPage() {
       <PageHeader title="Monthly expenses" subtitle={`${monthLabel} · Net of VAT, VAT, total, categories, average per expense (spec §7.2).`}>
         <Link className={btnSecondary} href="/finance/expenses">Expenses</Link>
       </PageHeader>
+
+      <div className="mb-5">
+        <ChartCard title="Expenses by day" subtitle="Selected month, SAR" empty={!summary || summary.byDay.length === 0}>
+          <DailyTotalsChart data={(summary?.byDay || []).map((d) => ({ date: d.date, total: d.total }))} />
+        </ChartCard>
+      </div>
 
       <Card className="mb-5 p-4">
         <div className="grid gap-3 md:grid-cols-5">

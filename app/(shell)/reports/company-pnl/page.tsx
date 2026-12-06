@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Card, PageHeader, btnSecondary, inputCls, labelCls } from "@/components/ui";
+import { ChartCard, HBarChart } from "@/components/charts";
 
 interface ProjectPnlRow {
   projectId: string | null; projectName: string; companyId: string; companyName: string | null;
@@ -56,6 +57,12 @@ export default function CompanyPnlPage() {
       <PageHeader title="Company P&L" subtitle="Company Profit/Loss = Sum of that company's Project P&L − Company G&A (spec §14.2). G&A is never charged to a project; it is subtracted here, at company level.">
         <Link className={btnSecondary} href="/reports/consolidated">Consolidated</Link>
       </PageHeader>
+
+      <div className="mb-5">
+        <ChartCard title="Revenue vs costs by company" subtitle="Selected period, SAR" empty={companies.length === 0}>
+          <HBarChart money data={companies.map((c) => ({ label: c.companyName, a: c.revenue, b: c.costs, aLabel: "Revenue", bLabel: "Costs" }))} />
+        </ChartCard>
+      </div>
 
       <div className="mb-5 flex flex-wrap gap-2">
         <span className="flex gap-2">

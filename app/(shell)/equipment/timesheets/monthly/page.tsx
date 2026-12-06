@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Card, PageHeader, btnSecondary, inputCls, labelCls } from "@/components/ui";
+import { CHART, ChartCard, DonutChart } from "@/components/charts";
 
 interface Row {
   equipmentId: string; equipmentCode: string | null; registrationNo: string | null;
@@ -39,6 +40,21 @@ export default function MonthlyTimesheetsPage() {
         <Link className={btnSecondary} href="/equipment/timesheets">Timesheets</Link>
         <Link className={btnSecondary} href="/equipment/attendance/monthly">Monthly attendance</Link>
       </PageHeader>
+
+      {summary && (
+        <div className="mb-5">
+          <ChartCard title="Fleet days in month" subtitle={summary.monthLabel} empty={summary.usedDays + summary.idleDays + summary.downDays === 0}>
+            <DonutChart
+              centerLabel="days"
+              data={[
+                { name: "Used", value: summary.usedDays, color: CHART.teal },
+                { name: "Idle", value: summary.idleDays, color: CHART.amber },
+                { name: "Down", value: summary.downDays, color: CHART.redLight },
+              ]}
+            />
+          </ChartCard>
+        </div>
+      )}
 
       <Card className="mb-5 p-4">
         <div className="grid gap-3 md:grid-cols-3">

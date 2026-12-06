@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Card, PageHeader, btnPrimary, btnSecondary, inputCls, labelCls } from "@/components/ui";
+import { ChartCard, HBarChart } from "@/components/charts";
 
 interface Variant { id: string; label: string; is_active: number }
 interface Item {
@@ -9,10 +10,15 @@ interface Item {
   description: string | null; min_stock: number; reissue_interval_days: number | null;
   is_active: number; variants: Variant[];
 }
+interface StockRow {
+  item_id: string; item_name: string; variant_id: string | null; variant_label: string | null;
+  balance: number; min_stock: number;
+}
 interface Option { id: string; label?: string; name?: string }
 
 export default function ItemsPage() {
   const [items, setItems] = useState<Item[]>([]);
+  const [stock, setStock] = useState<StockRow[]>([]);
   const [totals, setTotals] = useState({ items: 0, active: 0 });
   const [categories, setCategories] = useState<Option[]>([]);
   const [units, setUnits] = useState<Option[]>([]);
@@ -31,6 +37,7 @@ export default function ItemsPage() {
       setCategories(d.categories || []);
       setUnits(d.units || []);
     }).catch(() => {}).finally(() => setLoading(false));
+    fetch("/api/inventory").then((r) => r.json()).then((d) => setStock(d.stock || [])).catch(() => {});
   };
   useEffect(() => {
     load();
@@ -92,6 +99,23 @@ export default function ItemsPage() {
       <a className={btnSecondary} href="/api/exports/inventory?format=xlsx&kind=items">Excel</a>
       <a className={btnSecondary} href="/api/exports/inventory?format=pdf&kind=items">PDF</a>
       </PageHeader>
+
+      <div className="mb-5">
+        <ChartCard title="Stock on hand vs minimum" subtitle="Top items by on-hand balance" empty={stock.length === 0}>
+          <HBarChart
+            data={[...stock]
+              .sort((a, b) => b.balance - a.balance)
+              .slice(0, 10)
+              .map((r) => ({
+                label: r.variant_label ? `${r.item_name} (${r.variant_label})` : r.item_name,
+                a: r.balance,
+                b: r.min_stock,
+                aLabel: "On hand",
+                bLabel: "Minimum",
+              }))}
+          />
+        </ChartCard>
+      </div>
       {loading ? (
         <Card className="p-6 text-sm text-slate-500">Loading items…</Card>
       ) : (

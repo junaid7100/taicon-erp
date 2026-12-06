@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Card, PageHeader, btnPrimary, btnSecondary, inputCls, labelCls } from "@/components/ui";
+import { ChartCard, HBarChart } from "@/components/charts";
 
 interface BudgetComparisonRow {
   id: string; company_id: string; company_name: string | null; project_id: string | null; project_name: string | null;
@@ -86,6 +87,12 @@ export default function BudgetsPage() {
         <a className={btnSecondary} href={`/api/exports/finance?format=xlsx&kind=budgets&month=${month}`}>Excel</a>
         <a className={btnSecondary} href={`/api/exports/finance?format=pdf&kind=budgets&month=${month}`}>PDF</a>
       </PageHeader>
+
+      <div className="mb-5">
+        <ChartCard title="Budget vs actual" subtitle="Selected month, SAR" empty={rows.length === 0}>
+          <HBarChart money data={rows.map((r) => ({ label: r.category_label ?? "Uncategorised", a: r.actual, b: r.amount, aLabel: "Actual", bLabel: "Budget" }))} />
+        </ChartCard>
+      </div>
 
       {error && <Card className="mb-5 border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</Card>}
       {notice && <Card className="mb-5 border-teal-200 bg-teal-50 p-4 text-sm text-teal-800">{notice}</Card>}

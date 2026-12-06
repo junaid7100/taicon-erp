@@ -31,13 +31,18 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-100 px-4">
-      <div className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-8 shadow-sm">
-        <div className="mb-6">
-          <div className="text-xl font-bold tracking-wide text-slate-900">TAICON</div>
-          <div className="text-xs font-semibold uppercase tracking-widest text-teal-700">ERP Control Center</div>
+    <main className="flex min-h-screen items-center justify-center bg-[#fafafa] px-4">
+      <div className="w-full max-w-sm rounded-2xl border border-slate-200/80 bg-white p-8 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+        <div className="mb-6 flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-teal-700 text-base font-bold text-white">
+            T
+          </div>
+          <div>
+            <div className="text-lg font-bold tracking-wide text-slate-900">TAICON</div>
+            <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-teal-700">ERP Control Center</div>
+          </div>
         </div>
-        <h1 className="mb-1 text-lg font-semibold text-slate-900">Sign in</h1>
+        <h1 className="mb-1 text-lg font-semibold tracking-tight text-slate-900">Sign in</h1>
         <p className="mb-5 text-sm text-slate-500">Exactly four accounts exist: HR, Finance, Admin and Chief Admin.</p>
         <form onSubmit={submit} className="space-y-4">
           <div>
@@ -54,7 +59,7 @@ export default function LoginPage() {
           </button>
         </form>
         <p className="mt-5 text-xs leading-relaxed text-slate-400">
-          Rebuild complete (Chunks 0–9). Seeded accounts: chief.admin, hr.manager, finance.manager, site.admin.
+          Rebuild complete (Chunks 0–14). Seeded accounts: chief.admin, hr.manager, finance.manager, site.admin.
         </p>
       </div>
     </main>

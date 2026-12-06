@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Card, PageHeader, btnSecondary, inputCls, labelCls } from "@/components/ui";
+import { ChartCard, DailyMoneyChart } from "@/components/charts";
 import { formatDateShort } from "@/lib/dates";
 
 interface MoneyEvent {
@@ -55,6 +56,12 @@ export default function MonthlyLedgerPage() {
       <PageHeader title="Monthly money in / out" subtitle="Movements, money in, money out, net and daily average for one month (spec §8).">
         <Link className={btnSecondary} href="/finance/ledger">Full ledger</Link>
       </PageHeader>
+
+      <div className="mb-5">
+        <ChartCard title="Money in vs out by day" subtitle="Selected month" empty={byDay.length === 0}>
+          <DailyMoneyChart data={byDay} />
+        </ChartCard>
+      </div>
 
       <div className="mb-5 flex flex-wrap gap-2">
         <span className="flex gap-2">
