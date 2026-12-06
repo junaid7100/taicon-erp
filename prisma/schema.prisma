@@ -1418,3 +1418,50 @@ model CompanyDocument {
   @@index([expiryDate])
   @@map("company_documents")
 }
+
+// Spec §20 — Chunk 9: historical import. One row per import run (the
+// uploaded file + entity + mapping + validation + reconciliation) and
+// one row per source row imported (the migration reference: source file,
+// sheet and row number, stored here so every imported record stays
+// traceable to its spreadsheet row without adding a column to every
+// business table).
+model ImportRun {
+  id                 String   @id @default(cuid())
+  fileName           String   @map("file_name")
+  entity             String
+  sheet              String?
+  status             String   @default("DRAFT") // DRAFT | VALIDATED | COMPLETED
+  headersJson        String   @default("[]") @map("headers_json")
+  parsedJson         String   @default("[]") @map("parsed_json")
+  mappingJson        String?  @map("mapping_json")
+  validationJson     String?  @map("validation_json")
+  reconciliationJson String?  @map("reconciliation_json")
+  rowsTotal          Int      @default(0) @map("rows_total")
+  rowsOk             Int      @default(0) @map("rows_ok")
+  rowsFailed         Int      @default(0) @map("rows_failed")
+  rowsDuplicate      Int      @default(0) @map("rows_duplicate")
+  createdById        String?  @map("created_by_id")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  @@index([entity])
+  @@index([status])
+  @@map("import_runs")
+}
+
+model ImportRow {
+  id           String   @id @default(cuid())
+  runId        String   @map("run_id")
+  sourceRow    Int      @map("source_row")
+  entity       String
+  recordType   String   @map("record_type")
+  recordId     String?  @map("record_id")
+  migrationRef String   @map("migration_ref")
+  status       String // IMPORTED | FAILED | DUPLICATE | SKIPPED
+  error        String?
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([runId])
+  @@index([recordType, recordId])
+  @@map("import_rows")
+}

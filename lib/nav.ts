@@ -104,6 +104,7 @@ export const NAV: NavGroup[] = [
       { label: "Audit trail", href: "/administration/audit", roles: ALL, chunk: 0 },
       { label: "Monthly view", href: "/administration/audit/monthly", roles: ALL, chunk: 0 },
       { label: "Master data", href: "/administration/master-data", roles: ALL, chunk: 0 },
+      { label: "Historical import", href: "/administration/import", roles: ["CHIEF_ADMIN"], chunk: 0 },
       { label: "Users", href: "/administration/users", roles: ["CHIEF_ADMIN"], chunk: 0 },
     ],
   },

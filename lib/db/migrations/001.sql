@@ -799,3 +799,42 @@ CREATE TABLE IF NOT EXISTS company_documents (
 CREATE INDEX IF NOT EXISTS idx_compdoc_company ON company_documents(company_id);
 CREATE INDEX IF NOT EXISTS idx_compdoc_type ON company_documents(document_type_id);
 CREATE INDEX IF NOT EXISTS idx_compdoc_expiry ON company_documents(expiry_date);
+
+-- Chunk 9 — Historical import (spec §20). Import runs + per-row migration
+-- log. Mirrors prisma/schema.prisma exactly.
+CREATE TABLE IF NOT EXISTS import_runs (
+  id TEXT PRIMARY KEY,
+  file_name TEXT NOT NULL,
+  entity TEXT NOT NULL,
+  sheet TEXT,
+  status TEXT NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT','VALIDATED','COMPLETED')),
+  headers_json TEXT NOT NULL DEFAULT '[]',
+  parsed_json TEXT NOT NULL DEFAULT '[]',
+  mapping_json TEXT,
+  validation_json TEXT,
+  reconciliation_json TEXT,
+  rows_total INTEGER NOT NULL DEFAULT 0,
+  rows_ok INTEGER NOT NULL DEFAULT 0,
+  rows_failed INTEGER NOT NULL DEFAULT 0,
+  rows_duplicate INTEGER NOT NULL DEFAULT 0,
+  created_by_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_import_runs_entity ON import_runs(entity);
+CREATE INDEX IF NOT EXISTS idx_import_runs_status ON import_runs(status);
+
+CREATE TABLE IF NOT EXISTS import_rows (
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL REFERENCES import_runs(id),
+  source_row INTEGER NOT NULL,
+  entity TEXT NOT NULL,
+  record_type TEXT NOT NULL,
+  record_id TEXT,
+  migration_ref TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('IMPORTED','FAILED','DUPLICATE','SKIPPED')),
+  error TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_import_rows_run ON import_rows(run_id);
+CREATE INDEX IF NOT EXISTS idx_import_rows_record ON import_rows(record_type, record_id);
