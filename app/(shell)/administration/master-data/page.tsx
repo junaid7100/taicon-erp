@@ -24,6 +24,7 @@ interface Value { id: string; type: string; label: string; is_active: number; we
 export default function MasterDataPage() {
   const [type, setType] = useState("OCCUPATION");
   const [values, setValues] = useState<Value[]>([]);
+  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [showInactive, setShowInactive] = useState(false);
   const [role, setRole] = useState("");
@@ -35,7 +36,8 @@ export default function MasterDataPage() {
 
   const load = () => {
     const q = new URLSearchParams({ type, includeInactive: showInactive ? "1" : "0", search });
-    fetch(`/api/master-data?${q}`).then((r) => r.json()).then((d) => setValues(d.values || [])).catch(() => {});
+    setLoading(true);
+    fetch(`/api/master-data?${q}`).then((r) => r.json()).then((d) => setValues(d.values || [])).catch(() => {}).finally(() => setLoading(false));
   };
   useEffect(load, [type, showInactive, search]);
   useEffect(() => { fetch("/api/auth/me").then((r) => r.json()).then((d) => setRole(d.user?.role || "")).catch(() => {}); }, []);
@@ -86,7 +88,9 @@ export default function MasterDataPage() {
           </form>
         )}
         {error && <p className="mb-3 text-sm text-red-700">{error}</p>}
-        {values.length === 0 ? (
+        {loading ? (
+          <p className="text-sm text-slate-500">Loading values…</p>
+        ) : values.length === 0 ? (
           <p className="text-sm text-slate-500">No values yet. {canManage ? "Add the first one above." : "Ask the Chief Admin to add values."}</p>
         ) : (
           <table className="w-full text-sm">

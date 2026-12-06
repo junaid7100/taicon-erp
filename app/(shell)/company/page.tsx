@@ -7,12 +7,13 @@ interface Company { id: string; name: string; legalName: string | null; status: 
 
 export default function CompaniesPage() {
   const [companies, setCompanies] = useState<Company[]>([]);
+  const [loading, setLoading] = useState(true);
   const [role, setRole] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ name: "", legalName: "", status: "ACTIVE", bankInfo: "", taxInfo: "", registrationInfo: "" });
   const [error, setError] = useState("");
 
-  const load = () => fetch("/api/companies").then((r) => r.json()).then((d) => setCompanies(d.companies || [])).catch(() => {});
+  const load = () => fetch("/api/companies").then((r) => r.json()).then((d) => setCompanies(d.companies || [])).catch(() => {}).finally(() => setLoading(false));
   useEffect(() => {
     load();
     fetch("/api/auth/me").then((r) => r.json()).then((d) => setRole(d.user?.role || "")).catch(() => {});
@@ -31,7 +32,7 @@ export default function CompaniesPage() {
 
   return (
     <div>
-      <PageHeader title="Companies" subtitle="0 companies in the live system — this rebuild seeds TAICON only. BTIC and Island are in the model, not seeded." >
+      <PageHeader title="Companies" subtitle={loading ? "Loading companies…" : `${companies.length} ${companies.length === 1 ? "company" : "companies"} — this rebuild seeds TAICON only. BTIC and Island are in the model, not seeded.`} >
         {role === "CHIEF_ADMIN" && <button className={btnPrimary} onClick={() => setShowForm(!showForm)}>Add company</button>}
       </PageHeader>
       {showForm && (
@@ -56,7 +57,9 @@ export default function CompaniesPage() {
           </form>
         </Card>
       )}
-      {companies.length === 0 ? (
+      {loading ? (
+        <Card className="p-6 text-sm text-slate-500">Loading companies…</Card>
+      ) : companies.length === 0 ? (
         <Card className="p-6 text-sm text-slate-500">No companies yet. Add the first company to get started.</Card>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">

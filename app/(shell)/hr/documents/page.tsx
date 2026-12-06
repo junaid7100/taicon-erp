@@ -25,6 +25,8 @@ const STATES = ["Normal", "Expiring Soon", "Urgent", "Expires Today", "Expired"]
 
 export default function DocumentsPage() {
   const [documents, setDocuments] = useState<Doc[]>([]);
+  const [docsLoading, setDocsLoading] = useState(true);
+  const [reqsLoading, setReqsLoading] = useState(true);
   const [missing, setMissing] = useState<Missing[]>([]);
   const [counts, setCounts] = useState({ total: 0, expired: 0, urgent: 0, expiringSoon: 0, expiresToday: 0, normal: 0 });
   const [requirements, setRequirements] = useState<Requirement[]>([]);
@@ -43,9 +45,10 @@ export default function DocumentsPage() {
     const q = new URLSearchParams();
     if (search) q.set("search", search);
     if (state) q.set("state", state);
-    fetch(`/api/hr/documents?${q}`).then((r) => r.json()).then((d) => { setDocuments(d.documents || []); setMissing(d.missing || []); setCounts(d.counts || counts); }).catch(() => {});
+    setDocsLoading(true);
+    fetch(`/api/hr/documents?${q}`).then((r) => r.json()).then((d) => { setDocuments(d.documents || []); setMissing(d.missing || []); setCounts(d.counts || counts); }).catch(() => {}).finally(() => setDocsLoading(false));
   };
-  const loadReqs = () => fetch("/api/hr/requirements").then((r) => r.json()).then((d) => { setRequirements(d.requirements || []); setOccupations(d.occupations || []); setDocTypes(d.documentTypes || []); }).catch(() => {});
+  const loadReqs = () => { setReqsLoading(true); fetch("/api/hr/requirements").then((r) => r.json()).then((d) => { setRequirements(d.requirements || []); setOccupations(d.occupations || []); setDocTypes(d.documentTypes || []); }).catch(() => {}).finally(() => setReqsLoading(false)); };
 
   useEffect(() => { loadDocs(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [search, state]);
   useEffect(() => {
@@ -133,7 +136,9 @@ export default function DocumentsPage() {
         </div>
       </Card>
 
-      {documents.length === 0 ? (
+      {docsLoading ? (
+        <Card className="mb-5 p-6 text-sm text-slate-500">Loading documents…</Card>
+      ) : documents.length === 0 ? (
         <Card className="mb-5 p-6 text-sm text-slate-500">No active documents.</Card>
       ) : (
         <Card className="mb-5">
@@ -162,7 +167,9 @@ export default function DocumentsPage() {
       <Card className="p-5">
         <h2 className="text-sm font-semibold text-slate-900">Required documents by occupation</h2>
         <p className="mt-1 text-xs text-slate-500">Spec §5.2 — configurable placeholder. Medical Certificate is required for every occupation; the per-occupation list is confirmed by TAICON later. Edit the rules here; missing documents are flagged above.</p>
-        {requirements.length === 0 ? (
+        {reqsLoading ? (
+          <p className="mt-3 text-sm text-slate-500">Loading rules…</p>
+        ) : requirements.length === 0 ? (
           <p className="mt-3 text-sm text-slate-500">No rules yet.</p>
         ) : (
           <table className="mt-3 w-full text-left text-sm">

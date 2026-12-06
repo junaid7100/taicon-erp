@@ -83,7 +83,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (changes.status) {
     writeEmployeeHistory({ employeeId: id, eventType: "STATUS_CHANGE", summary: `Status changed ${before.status} → ${changes.status}`, oldValue: before.status, newValue: changes.status, actorId: auth.user.id });
   }
-  if (changes.companyId || changes.projectId) {
+  // NB: check key presence, not truthiness — a transfer back to company
+  // level sets projectId to null, which is falsy but is still a transfer.
+  if ("companyId" in changes || "projectId" in changes) {
     writeEmployeeHistory({ employeeId: id, eventType: "TRANSFER", summary: `Placement changed to ${after.company_name}${after.project_name ? ` / ${after.project_name}` : " (company level)"} — record kept, allocation history only`, oldValue: { company: before.company_name, project: before.project_name }, newValue: { company: after.company_name, project: after.project_name }, actorId: auth.user.id });
   }
   if (Object.keys(changes).some((k) => k !== "status" && k !== "companyId" && k !== "projectId")) {

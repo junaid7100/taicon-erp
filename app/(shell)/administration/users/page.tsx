@@ -7,13 +7,14 @@ interface User { id: string; full_name: string; username: string; role: string; 
 
 export default function UsersPage() {
   const [users, setUsers] = useState<User[]>([]);
+  const [loading, setLoading] = useState(true);
   const [me, setMe] = useState("");
   const [tempPassword, setTempPassword] = useState("");
   const [error, setError] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ fullName: "", username: "", role: "HR" });
 
-  const load = () => fetch("/api/users").then((r) => r.json()).then((d) => setUsers(d.users || [])).catch(() => {});
+  const load = () => { setLoading(true); fetch("/api/users").then((r) => r.json()).then((d) => setUsers(d.users || [])).catch(() => {}).finally(() => setLoading(false)); };
   useEffect(() => {
     load();
     fetch("/api/auth/me").then((r) => r.json()).then((d) => setMe(d.user?.id || "")).catch(() => {});
@@ -75,6 +76,9 @@ export default function UsersPage() {
         <table className="w-full text-sm">
           <thead><tr className="border-b text-left text-xs uppercase text-slate-400"><th className="px-4 py-3">Name</th><th className="px-4 py-3">Username</th><th className="px-4 py-3">Role</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Password</th><th className="px-4 py-3">Created</th><th className="px-4 py-3">Actions</th></tr></thead>
           <tbody>
+            {loading && users.length === 0 && (
+              <tr><td colSpan={7} className="px-4 py-3 text-sm text-slate-500">Loading users…</td></tr>
+            )}
             {users.map((u) => (
               <tr key={u.id} className="border-b last:border-0">
                 <td className="px-4 py-3 font-medium text-slate-800">{u.full_name}{u.id === me ? " (You)" : ""}</td>

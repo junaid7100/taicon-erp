@@ -34,7 +34,14 @@ export default function ExpiryTimelinePage() {
     }).catch(() => {});
   }, [month]);
 
-  const monthLabel = new Date(`${month}-01T00:00:00`).toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "Asia/Riyadh" });
+  // Month label formatted from the "YYYY-MM" string itself, never through
+  // a Date: `new Date("2026-12-01T00:00:00").toLocaleDateString(...,
+  // timeZone: "Asia/Riyadh")` shifted the month back to "Nov 2026" for
+  // browsers in timezones east of Riyadh (e.g. Asia/Karachi, UTC+5 —
+  // 1 Dec 00:00 local is 30 Nov 22:00 in Riyadh). A plain lookup cannot
+  // shift, so heading, body and picker always agree, for any month.
+  const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const monthLabel = `${MONTH_SHORT[Number(month.split("-")[1]) - 1] || ""} ${month.split("-")[0]}`;
   const days = Object.keys(byDay).sort();
 
   return (

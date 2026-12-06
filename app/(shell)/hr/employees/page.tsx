@@ -28,6 +28,7 @@ const EMPTY_FORM = {
 
 export default function EmployeesPage() {
   const [employees, setEmployees] = useState<Employee[]>([]);
+  const [loading, setLoading] = useState(true);
   const [role, setRole] = useState("");
   const [occupations, setOccupations] = useState<Option[]>([]);
   const [companies, setCompanies] = useState<Option[]>([]);
@@ -44,7 +45,8 @@ export default function EmployeesPage() {
     if (search) q.set("search", search);
     if (status) q.set("status", status);
     if (occupationId) q.set("occupationId", occupationId);
-    fetch(`/api/employees?${q}`).then((r) => r.json()).then((d) => setEmployees(d.employees || [])).catch(() => {});
+    setLoading(true);
+    fetch(`/api/employees?${q}`).then((r) => r.json()).then((d) => setEmployees(d.employees || [])).catch(() => {}).finally(() => setLoading(false));
   };
   useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [search, status, occupationId]);
   useEffect(() => {
@@ -129,7 +131,9 @@ export default function EmployeesPage() {
         </div>
       </Card>
 
-      {employees.length === 0 ? (
+      {loading ? (
+        <Card className="p-6 text-sm text-slate-500">Loading employees…</Card>
+      ) : employees.length === 0 ? (
         <Card className="p-6 text-sm text-slate-500">No employees yet. Add the first employee to get started.</Card>
       ) : (
         <Card>
