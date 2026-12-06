@@ -133,3 +133,34 @@ export function insertCompanyDocument(input: CompanyDocumentInput, createdById: 
   );
   return getCompanyDocument(id)!;
 }
+
+// ---------------------------------------------------------------------------
+// Export (spec §15) — company-document register. Format designed in
+// Chunk 8 (no existing format was supplied).
+// ---------------------------------------------------------------------------
+
+/** Company-document CSV: one row per document, with the 30-day expiry
+ *  state and days to expiry (negative = overdue). */
+export const COMPANY_DOCUMENT_CSV_COLUMNS = [
+  "Company",
+  "Document Type",
+  "Document Number",
+  "Issue Date",
+  "Expiry Date",
+  "State",
+  "Days To Expiry",
+  "Active",
+] as const;
+
+export function companyDocumentCsvRow(d: CompanyDocumentRow): Record<string, unknown> {
+  return {
+    Company: d.company_name ?? "",
+    "Document Type": d.document_type_label,
+    "Document Number": d.document_number ?? "",
+    "Issue Date": d.issue_date ?? "",
+    "Expiry Date": d.expiry_date ?? "",
+    State: d.expiry_state ?? "Normal",
+    "Days To Expiry": d.days_to_expiry ?? "",
+    Active: d.is_active === 1 ? "Yes" : "No",
+  };
+}

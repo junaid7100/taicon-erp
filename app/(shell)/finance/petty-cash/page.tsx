@@ -102,6 +102,9 @@ export default function PettyCashPage() {
     <div>
       <PageHeader title="Petty cash" subtitle="Allocations to foremen and projects, with balance (spec §7.1). Site expenses and worker advances reduce the balance: Allocated − Expenses − Advances = Remaining.">
         <Link className={btnSecondary} href="/finance/petty-cash/monthly">Monthly view</Link>
+        <a className={btnSecondary} href="/api/exports/finance?format=csv&kind=petty-cash">CSV</a>
+        <a className={btnSecondary} href="/api/exports/finance?format=xlsx&kind=petty-cash">Excel</a>
+        <a className={btnSecondary} href="/api/exports/finance?format=pdf&kind=petty-cash">PDF</a>
       </PageHeader>
 
       {error && <Card className="mb-5 border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</Card>}

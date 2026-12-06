@@ -1138,3 +1138,34 @@ export function consolidatedCsvRow(r: ConsolidatedRow): Record<string, unknown> 
     "Result (SAR)": r.result,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Budget export (spec §15) — budget vs actual, one row per budget.
+// Format designed in Chunk 8 (no existing format was supplied).
+// ---------------------------------------------------------------------------
+
+export const BUDGET_CSV_COLUMNS = [
+  "Month",
+  "Company",
+  "Project",
+  "Category",
+  "Budget (SAR)",
+  "Actual (SAR)",
+  "Variance (SAR)",
+  "Utilisation %",
+  "Over Budget",
+] as const;
+
+export function budgetCsvRow(r: BudgetComparisonRow): Record<string, unknown> {
+  return {
+    Month: monthLabel(r.month),
+    Company: r.company_name ?? "",
+    Project: r.project_name ?? "Company level",
+    Category: r.category_label ?? "",
+    "Budget (SAR)": r.amount,
+    "Actual (SAR)": r.actual,
+    "Variance (SAR)": r.variance,
+    "Utilisation %": r.utilisation ?? "",
+    "Over Budget": r.overBudget ? "Yes" : "No",
+  };
+}

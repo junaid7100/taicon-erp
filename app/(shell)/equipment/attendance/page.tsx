@@ -63,6 +63,9 @@ export default function EquipmentAttendancePage() {
       <PageHeader title="Equipment attendance" subtitle="Attendance by date + project (spec §9.2). Each status counts as Used / Not used / Billable / Non-Billable / Idle (Expense) — the classification is configured in Master Data (Equipment statuses).">
         <Link className={btnSecondary} href="/equipment/attendance/monthly">Monthly view</Link>
         <Link className={btnSecondary} href="/equipment">Register</Link>
+        <a className={btnSecondary} href={`/api/exports/equipment?format=csv&kind=attendance&month=${date.slice(0, 7)}`}>CSV</a>
+        <a className={btnSecondary} href={`/api/exports/equipment?format=xlsx&kind=attendance&month=${date.slice(0, 7)}`}>Excel</a>
+        <a className={btnSecondary} href={`/api/exports/equipment?format=pdf&kind=attendance&month=${date.slice(0, 7)}`}>PDF</a>
       </PageHeader>
 
       {error && <Card className="mb-5 border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</Card>}

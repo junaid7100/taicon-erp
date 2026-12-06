@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Card, PageHeader, btnPrimary, inputCls, labelCls } from "@/components/ui";
+import { Card, PageHeader, btnPrimary, btnSecondary, inputCls, labelCls } from "@/components/ui";
 import { formatDateShort } from "@/lib/dates";
 
 interface Variant { id: string; label: string; is_active: number }
@@ -68,7 +68,11 @@ export default function ReturnsPage() {
 
   return (
     <div>
-      <PageHeader title="Returns" subtitle="Returns: Good restocks, Damaged stays visible but is not available for re-issue. Both reduce the employee's holdings." />
+      <PageHeader title="Returns" subtitle="Returns: Good restocks, Damaged stays visible but is not available for re-issue. Both reduce the employee's holdings.">
+      <a className={btnSecondary} href="/api/exports/inventory?format=csv&kind=returns">CSV</a>
+      <a className={btnSecondary} href="/api/exports/inventory?format=xlsx&kind=returns">Excel</a>
+      <a className={btnSecondary} href="/api/exports/inventory?format=pdf&kind=returns">PDF</a>
+      </PageHeader>
       {loading ? (
         <Card className="p-6 text-sm text-slate-500">Loading returns…</Card>
       ) : (

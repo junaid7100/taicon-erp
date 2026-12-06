@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Card, PageHeader } from "@/components/ui";
+import { Card, PageHeader, btnSecondary } from "@/components/ui";
 import { formatDateShort } from "@/lib/dates";
 
 interface Adjustment {
@@ -23,7 +23,11 @@ export default function AdjustmentsPage() {
 
   return (
     <div>
-      <PageHeader title="Adjustments" subtitle="Stock corrections. Adjustments are recorded through the API with a mandatory reason and a full audit entry — there is no create button on this page." />
+      <PageHeader title="Adjustments" subtitle="Stock corrections. Adjustments are recorded through the API with a mandatory reason and a full audit entry — there is no create button on this page.">
+      <a className={btnSecondary} href="/api/exports/inventory?format=csv&kind=adjustments">CSV</a>
+      <a className={btnSecondary} href="/api/exports/inventory?format=xlsx&kind=adjustments">Excel</a>
+      <a className={btnSecondary} href="/api/exports/inventory?format=pdf&kind=adjustments">PDF</a>
+      </PageHeader>
       {loading ? (
         <Card className="p-6 text-sm text-slate-500">Loading adjustments…</Card>
       ) : (

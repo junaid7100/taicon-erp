@@ -503,3 +503,38 @@ export function expenseCsvRow(e: ExpenseRow): Record<string, unknown> {
     Notes: e.notes ?? "",
   };
 }
+
+// ---------------------------------------------------------------------------
+// Petty-cash export (spec §15) — one row per allocation with its live
+// balance. Format designed in Chunk 8 (no existing format was supplied).
+// ---------------------------------------------------------------------------
+
+/** Petty-cash CSV: one row per allocation. Spent = expenses + advances
+ *  drawn from the allocation; Remaining = Allocated − Spent. */
+export const PETTY_CASH_CSV_COLUMNS = [
+  "Allocation Date",
+  "Foreman",
+  "Company",
+  "Project",
+  "Allocated (SAR)",
+  "Expenses (SAR)",
+  "Advances (SAR)",
+  "Spent (SAR)",
+  "Remaining (SAR)",
+  "Reference",
+] as const;
+
+export function pettyCashCsvRow(a: PettyCashAllocationRow & { balance: AllocationBalance }): Record<string, unknown> {
+  return {
+    "Allocation Date": a.allocation_date,
+    Foreman: a.foreman_name,
+    Company: a.company_name ?? "",
+    Project: a.project_name ?? "Company level",
+    "Allocated (SAR)": a.balance.allocated,
+    "Expenses (SAR)": a.balance.expensesTotal,
+    "Advances (SAR)": a.balance.advancesTotal,
+    "Spent (SAR)": a.balance.spent,
+    "Remaining (SAR)": a.balance.remaining,
+    Reference: a.reference ?? "",
+  };
+}

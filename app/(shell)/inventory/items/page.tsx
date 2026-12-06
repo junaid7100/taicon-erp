@@ -87,7 +87,11 @@ export default function ItemsPage() {
 
   return (
     <div>
-      <PageHeader title="Items" subtitle="Item master: category, unit, description, min. stock, re-issue interval, variants (sizes or colours, one at a time)." />
+      <PageHeader title="Items" subtitle="Item master: category, unit, description, min. stock, re-issue interval, variants (sizes or colours, one at a time).">
+      <a className={btnSecondary} href="/api/exports/inventory?format=csv&kind=items">CSV</a>
+      <a className={btnSecondary} href="/api/exports/inventory?format=xlsx&kind=items">Excel</a>
+      <a className={btnSecondary} href="/api/exports/inventory?format=pdf&kind=items">PDF</a>
+      </PageHeader>
       {loading ? (
         <Card className="p-6 text-sm text-slate-500">Loading items…</Card>
       ) : (

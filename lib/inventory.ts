@@ -1023,3 +1023,139 @@ export function issueCsvRow(i: InventoryIssueRow): Record<string, unknown> {
     Remarks: i.remarks ?? "",
   };
 }
+
+// ---------------------------------------------------------------------------
+// Extra exports (spec §15) — receipts, returns, adjustments, items,
+// employee holdings. Formats designed in Chunk 8 (no existing format
+// was supplied).
+// ---------------------------------------------------------------------------
+
+/** Receipt CSV: one row per receipt. Total Cost is the linked expense
+ *  total (the same purchase — never counted twice, Chunk 5 contract). */
+export const RECEIPT_CSV_COLUMNS = [
+  "Receipt Date",
+  "Store",
+  "Item",
+  "Variant",
+  "Quantity",
+  "Unit Cost (SAR)",
+  "Total Cost (SAR)",
+  "Reference",
+  "Remarks",
+] as const;
+
+export function receiptCsvRow(r: InventoryReceiptRow): Record<string, unknown> {
+  return {
+    "Receipt Date": r.receipt_date,
+    Store: r.store_name ?? "",
+    Item: r.item_name,
+    Variant: r.variant_label ?? "",
+    Quantity: r.quantity,
+    "Unit Cost (SAR)": r.unit_cost,
+    "Total Cost (SAR)": r.total_cost,
+    Reference: r.reference ?? "",
+    Remarks: r.remarks ?? "",
+  };
+}
+
+/** Return CSV: one row per return. GOOD returns restock, DAMAGED do not
+ *  (Chunk 5) — the Condition column carries that distinction. */
+export const RETURN_CSV_COLUMNS = [
+  "Return Date",
+  "Employee",
+  "Employee Code",
+  "Store",
+  "Item",
+  "Variant",
+  "Quantity",
+  "Condition",
+  "Remarks",
+] as const;
+
+export function returnCsvRow(r: InventoryReturnRow): Record<string, unknown> {
+  return {
+    "Return Date": r.return_date,
+    Employee: r.employee_name ?? "",
+    "Employee Code": r.employee_code ?? "",
+    Store: r.store_name ?? "",
+    Item: r.item_name,
+    Variant: r.variant_label ?? "",
+    Quantity: r.quantity,
+    Condition: r.condition === "GOOD" ? "Good (restocked)" : "Damaged (not restocked)",
+    Remarks: r.remarks ?? "",
+  };
+}
+
+/** Adjustment CSV: one row per API-only adjustment (positive = found /
+ *  corrected up, negative = loss / correction down). */
+export const ADJUSTMENT_CSV_COLUMNS = [
+  "Adjustment Date",
+  "Store",
+  "Item",
+  "Variant",
+  "Quantity",
+  "Reason",
+  "Entered By",
+] as const;
+
+export function adjustmentCsvRow(a: InventoryAdjustmentRow): Record<string, unknown> {
+  return {
+    "Adjustment Date": a.adjustment_date,
+    Store: a.store_name ?? "",
+    Item: a.item_name,
+    Variant: a.variant_label ?? "",
+    Quantity: a.quantity,
+    Reason: a.reason,
+    "Entered By": a.created_by_name ?? "",
+  };
+}
+
+/** Item CSV: one row per item (master data), with its minimum stock and
+ *  re-issue interval — the low-stock threshold the stock register uses. */
+export const ITEM_CSV_COLUMNS = [
+  "Item",
+  "Category",
+  "Unit",
+  "Minimum Stock",
+  "Re-issue Interval (Days)",
+  "Active",
+  "Description",
+] as const;
+
+export function itemCsvRow(i: InventoryItemRow): Record<string, unknown> {
+  return {
+    Item: i.name,
+    Category: i.category_label ?? "",
+    Unit: i.unit_label ?? "",
+    "Minimum Stock": i.min_stock,
+    "Re-issue Interval (Days)": i.reissue_interval_days ?? "",
+    Active: i.is_active === 1 ? "Yes" : "No",
+    Description: i.description ?? "",
+  };
+}
+
+/** Employee-holding CSV: one row per employee / item / variant held.
+ *  Held = Issued − Returned (all returns). */
+export const HOLDING_CSV_COLUMNS = [
+  "Employee",
+  "Employee Code",
+  "Item",
+  "Variant",
+  "Issued",
+  "Returned (Good)",
+  "Returned (Damaged)",
+  "Held",
+] as const;
+
+export function holdingCsvRow(h: HoldingRow): Record<string, unknown> {
+  return {
+    Employee: h.employee_name ?? "",
+    "Employee Code": h.employee_code ?? "",
+    Item: h.item_name,
+    Variant: h.variant_label ?? "",
+    Issued: h.issued,
+    "Returned (Good)": h.returned_good,
+    "Returned (Damaged)": h.returned_damaged,
+    Held: h.held,
+  };
+}

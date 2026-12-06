@@ -48,6 +48,9 @@ export default function ExpiryTimelinePage() {
     <div>
       <PageHeader title="Expiry timeline" subtitle={`${monthLabel} · documents due this month, employees affected, lapsed and still valid (spec §5.3, 30-day alerts).`}>
         <Link className={btnSecondary} href="/hr/documents">All documents</Link>
+        <a className={btnSecondary} href={`/api/exports/hr?format=csv&kind=expiry&month=${month}`}>CSV</a>
+        <a className={btnSecondary} href={`/api/exports/hr?format=xlsx&kind=expiry&month=${month}`}>Excel</a>
+        <a className={btnSecondary} href={`/api/exports/hr?format=pdf&kind=expiry&month=${month}`}>PDF</a>
       </PageHeader>
 
       <Card className="mb-5 p-4">

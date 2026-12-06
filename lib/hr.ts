@@ -155,3 +155,70 @@ export function writeEmployeeHistory(input: {
       nowIso()
     );
 }
+
+// ---------------------------------------------------------------------------
+// Exports (spec §15) — document register + employee history. Formats
+// designed in Chunk 8 (no existing format was supplied).
+// ---------------------------------------------------------------------------
+
+/** Employee-document CSV: one row per document, with the 30-day expiry
+ *  state and days to expiry (negative = overdue). */
+export const DOCUMENT_CSV_COLUMNS = [
+  "Employee ID",
+  "Employee Name",
+  "Document Type",
+  "Document Number",
+  "Issue Date",
+  "Expiry Date",
+  "State",
+  "Days To Expiry",
+  "Active",
+] as const;
+
+export function documentCsvRow(d: DocumentRow): Record<string, unknown> {
+  return {
+    "Employee ID": d.employee_code,
+    "Employee Name": d.employee_name,
+    "Document Type": d.document_type_label,
+    "Document Number": d.document_number ?? "",
+    "Issue Date": d.issue_date ?? "",
+    "Expiry Date": d.expiry_date ?? "",
+    State: d.state,
+    "Days To Expiry": d.days_to_expiry ?? "",
+    Active: d.is_active === 1 ? "Yes" : "No",
+  };
+}
+
+/** Employee-history CSV: one row per history event (transfers, status
+ *  changes, document replacements, edits, salary changes). */
+export const HISTORY_CSV_COLUMNS = [
+  "Employee ID",
+  "Employee Name",
+  "Date",
+  "Event",
+  "Summary",
+  "Old Value",
+  "New Value",
+] as const;
+
+export interface HistoryCsvInput {
+  employee_code: string | null;
+  employee_name: string | null;
+  event_type: string;
+  summary: string;
+  old_value: string | null;
+  new_value: string | null;
+  created_at: string;
+}
+
+export function historyCsvRow(h: HistoryCsvInput): Record<string, unknown> {
+  return {
+    "Employee ID": h.employee_code,
+    "Employee Name": h.employee_name,
+    Date: h.created_at,
+    Event: h.event_type,
+    Summary: h.summary,
+    "Old Value": h.old_value ?? "",
+    "New Value": h.new_value ?? "",
+  };
+}

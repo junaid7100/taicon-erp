@@ -73,6 +73,10 @@ export default function AdvancesDeductionsPage() {
     <div>
       <PageHeader title="Advances & deductions" subtitle="Worker advances and deductions, per employee (spec §7.4). Advances are recovered from payroll; deductions appear on the salary slip.">
         <Link className={btnSecondary} href="/finance/payroll">Payroll</Link>
+        <a className={btnSecondary} href="/api/exports/finance?format=csv&kind=advances">Advances CSV</a>
+        <a className={btnSecondary} href="/api/exports/finance?format=xlsx&kind=advances">Advances Excel</a>
+        <a className={btnSecondary} href="/api/exports/finance?format=csv&kind=deductions">Deductions CSV</a>
+        <a className={btnSecondary} href="/api/exports/finance?format=xlsx&kind=deductions">Deductions Excel</a>
       </PageHeader>
 
       {error && <Card className="mb-5 border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</Card>}

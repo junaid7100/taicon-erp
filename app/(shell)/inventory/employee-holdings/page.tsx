@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Card, PageHeader, inputCls, labelCls } from "@/components/ui";
+import { Card, PageHeader, btnSecondary, inputCls, labelCls } from "@/components/ui";
 
 interface Holding {
   employee_id: string; employee_name: string | null; employee_code: string | null;
@@ -31,7 +31,11 @@ export default function EmployeeHoldingsPage() {
 
   return (
     <div>
-      <PageHeader title="Employee holdings" subtitle="Issued minus returned, per employee. Good returns reduce holdings; Damaged returns also reduce holdings (the item left the employee) but do not restock." />
+      <PageHeader title="Employee holdings" subtitle="Issued minus returned, per employee. Good returns reduce holdings; Damaged returns also reduce holdings (the item left the employee) but do not restock.">
+      <a className={btnSecondary} href="/api/exports/inventory?format=csv&kind=holdings">CSV</a>
+      <a className={btnSecondary} href="/api/exports/inventory?format=xlsx&kind=holdings">Excel</a>
+      <a className={btnSecondary} href="/api/exports/inventory?format=pdf&kind=holdings">PDF</a>
+      </PageHeader>
       <Card className="mb-5 p-4">
         <label className={labelCls}>Employee</label>
         <select className={inputCls} value={employeeId} onChange={(e) => setEmployeeId(e.target.value)}>

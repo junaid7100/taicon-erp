@@ -90,6 +90,9 @@ export default function DocumentsPage() {
     <div>
       <PageHeader title="Documents" subtitle="Employee documents with issue/expiry dates and 30-day expiry alerts (spec §5.2–§5.3).">
         <Link className={btnSecondary} href="/hr/documents/monthly">Expiry timeline</Link>
+        <a className={btnSecondary} href="/api/exports/hr?format=csv&kind=documents">CSV</a>
+        <a className={btnSecondary} href="/api/exports/hr?format=xlsx&kind=documents">Excel</a>
+        <a className={btnSecondary} href="/api/exports/hr?format=pdf&kind=documents">PDF</a>
       </PageHeader>
 
       <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-6">

@@ -23,7 +23,11 @@ export default function ApprovalsPage() {
 
   return (
     <div>
-      <PageHeader title="Approvals" subtitle="Requests appear here the moment someone proposes a controlled change. Until Chief Admin approves, the original value stays active (spec §17)." />
+      <PageHeader title="Approvals" subtitle="Requests appear here the moment someone proposes a controlled change. Until Chief Admin approves, the original value stays active (spec §17).">
+      <a className={btnSecondary} href={`/api/exports/approvals?format=csv${status === "ALL" ? "" : `&status=${status}`}`}>CSV</a>
+      <a className={btnSecondary} href={`/api/exports/approvals?format=xlsx${status === "ALL" ? "" : `&status=${status}`}`}>Excel</a>
+      <a className={btnSecondary} href={`/api/exports/approvals?format=pdf${status === "ALL" ? "" : `&status=${status}`}`}>PDF</a>
+      </PageHeader>
       <div className="mb-4 flex gap-2">
         {["PENDING", "APPROVED", "REJECTED", "ALL"].map((s) => (
           <button key={s} onClick={() => setStatus(s)} className={`rounded-full px-3 py-1.5 text-sm ${status === s ? "bg-teal-700 text-white" : "border border-slate-300 bg-white text-slate-600"}`}>

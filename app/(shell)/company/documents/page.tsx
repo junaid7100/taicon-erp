@@ -100,7 +100,11 @@ export default function CompanyDocumentsPage() {
 
   return (
     <div>
-      <PageHeader title="Company documents" subtitle="Company document register (spec §4): CR, Zakat, GOSI, Saudization, Chamber, Tax, National Address, Bank, VAT — plus any future type added in Master Data. Expiry uses the 30-day engine: Normal, Expiring Soon (within 30 days), Urgent (within 7 days), Expires Today, Expired." />
+      <PageHeader title="Company documents" subtitle="Company document register (spec §4): CR, Zakat, GOSI, Saudization, Chamber, Tax, National Address, Bank, VAT — plus any future type added in Master Data. Expiry uses the 30-day engine: Normal, Expiring Soon (within 30 days), Urgent (within 7 days), Expires Today, Expired.">
+        <a className={btnSecondary} href="/api/exports/company-documents?format=csv">CSV</a>
+        <a className={btnSecondary} href="/api/exports/company-documents?format=xlsx">Excel</a>
+        <a className={btnSecondary} href="/api/exports/company-documents?format=pdf">PDF</a>
+      </PageHeader>
 
       {error && <Card className="mb-5 border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</Card>}
       {notice && <Card className="mb-5 border-teal-200 bg-teal-50 p-4 text-sm text-teal-800">{notice}</Card>}

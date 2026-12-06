@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Card, PageHeader, btnPrimary, inputCls, labelCls } from "@/components/ui";
+import { Card, PageHeader, btnPrimary, btnSecondary, inputCls, labelCls } from "@/components/ui";
 import { formatDateShort } from "@/lib/dates";
 
 interface Variant { id: string; label: string; is_active: number }
@@ -81,7 +81,11 @@ export default function ReceiptsPage() {
 
   return (
     <div>
-      <PageHeader title="Receipts" subtitle="Stock receipts into a store. A receipt is an expense immediately (spec §12) — the purchase cost is recorded as a Chunk 3 expense and the stock increases at the same time." />
+      <PageHeader title="Receipts" subtitle="Stock receipts into a store. A receipt is an expense immediately (spec §12) — the purchase cost is recorded as a Chunk 3 expense and the stock increases at the same time.">
+      <a className={btnSecondary} href="/api/exports/inventory?format=csv&kind=receipts">CSV</a>
+      <a className={btnSecondary} href="/api/exports/inventory?format=xlsx&kind=receipts">Excel</a>
+      <a className={btnSecondary} href="/api/exports/inventory?format=pdf&kind=receipts">PDF</a>
+      </PageHeader>
       {loading ? (
         <Card className="p-6 text-sm text-slate-500">Loading receipts…</Card>
       ) : (

@@ -409,6 +409,114 @@ export function salaryCsvRow(line: PayrollLineRow, monthLabel: string): Record<s
   };
 }
 
+/** Attendance CSV format (designed in Chunk 8 — no existing format was
+ *  supplied, spec §15). One row per attendance day. */
+export const ATTENDANCE_CSV_COLUMNS = [
+  "Date",
+  "Employee ID",
+  "Employee Name",
+  "Project",
+  "Status",
+  "Overtime Hours",
+  "Overtime (SAR)",
+  "Friday Duty",
+  "Friday Duty (SAR)",
+  "Watchman Duty",
+  "Watchman Duty (SAR)",
+] as const;
+
+export function attendanceCsvRow(r: AttendanceRow): Record<string, unknown> {
+  return {
+    Date: r.work_date,
+    "Employee ID": r.employee_code,
+    "Employee Name": r.employee_name,
+    Project: r.project_name ?? "Company level",
+    Status: r.status === "PRESENT" ? "Present" : "Absent",
+    "Overtime Hours": r.overtime_hours,
+    "Overtime (SAR)": r.overtime_amount ?? "",
+    "Friday Duty": r.friday_duty === 1 ? "Yes" : "No",
+    "Friday Duty (SAR)": r.friday_amount ?? "",
+    "Watchman Duty": r.watchman_double === 1 ? "Double" : r.watchman_duty === 1 ? "Yes" : "No",
+    "Watchman Duty (SAR)": r.watchman_amount ?? "",
+  };
+}
+
+/** Worker-advance CSV format (designed in Chunk 8, spec §15). One row
+ *  per advance; Outstanding = Amount − Recovered. */
+export const ADVANCE_CSV_COLUMNS = [
+  "Employee ID",
+  "Employee Name",
+  "Advance Date",
+  "Amount (SAR)",
+  "Recovered (SAR)",
+  "Outstanding (SAR)",
+  "Status",
+  "Reference",
+  "Reason",
+] as const;
+
+export interface AdvanceCsvInput {
+  employee_code: string | null;
+  employee_name: string | null;
+  advance_date: string;
+  amount: number;
+  recovered_amount: number;
+  status: string;
+  reference: string | null;
+  reason: string | null;
+}
+
+export function advanceCsvRow(a: AdvanceCsvInput): Record<string, unknown> {
+  return {
+    "Employee ID": a.employee_code,
+    "Employee Name": a.employee_name,
+    "Advance Date": a.advance_date,
+    "Amount (SAR)": a.amount,
+    "Recovered (SAR)": a.recovered_amount,
+    "Outstanding (SAR)": round2(a.amount - a.recovered_amount),
+    Status: a.status,
+    Reference: a.reference ?? "",
+    Reason: a.reason ?? "",
+  };
+}
+
+/** Deduction CSV format (designed in Chunk 8, spec §15). One row per
+ *  deduction; Applied = the payroll run it was recovered in, if any. */
+export const DEDUCTION_CSV_COLUMNS = [
+  "Employee ID",
+  "Employee Name",
+  "Deduction Type",
+  "Deduction Date",
+  "Amount (SAR)",
+  "Applied In Run",
+  "Reference",
+  "Reason",
+] as const;
+
+export interface DeductionCsvInput {
+  employee_code: string | null;
+  employee_name: string | null;
+  deduction_type_label: string | null;
+  deduction_date: string;
+  amount: number;
+  applied_in_run_id: string | null;
+  reference: string | null;
+  reason: string | null;
+}
+
+export function deductionCsvRow(d: DeductionCsvInput): Record<string, unknown> {
+  return {
+    "Employee ID": d.employee_code,
+    "Employee Name": d.employee_name,
+    "Deduction Type": d.deduction_type_label ?? "",
+    "Deduction Date": d.deduction_date,
+    "Amount (SAR)": d.amount,
+    "Applied In Run": d.applied_in_run_id ? "Yes" : "No",
+    Reference: d.reference ?? "",
+    Reason: d.reason ?? "",
+  };
+}
+
 /** "Dec 2026" from a "YYYY-MM" string — same timezone-proof lookup as the
  *  expiry timeline (never format a Date, or the month shifts east of
  *  Riyadh). */

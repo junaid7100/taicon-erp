@@ -65,7 +65,11 @@ export default function MasterDataPage() {
 
   return (
     <div>
-      <PageHeader title="Master data" subtitle="Configurable lists (spec §16). Add, rename or deactivate — never hard-delete a referenced value, so history stays linked." />
+      <PageHeader title="Master data" subtitle="Configurable lists (spec §16). Add, rename or deactivate — never hard-delete a referenced value, so history stays linked.">
+      <a className={btnSecondary} href={`/api/exports/master-data?format=csv&type=${type}`}>CSV</a>
+      <a className={btnSecondary} href={`/api/exports/master-data?format=xlsx&type=${type}`}>Excel</a>
+      <a className={btnSecondary} href={`/api/exports/master-data?format=pdf&type=${type}`}>PDF</a>
+      </PageHeader>
       <div className="mb-4 flex flex-wrap gap-2">
         {TYPES.map((t) => (
           <button key={t.key} onClick={() => { setType(t.key); setEditing(null); }} className={`rounded-full px-3 py-1.5 text-sm ${type === t.key ? "bg-teal-700 text-white" : "border border-slate-300 bg-white text-slate-600 hover:bg-slate-50"}`}>

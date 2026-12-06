@@ -700,3 +700,42 @@ export function claimCsvRow(c: ClaimRow): Record<string, unknown> {
     Reference: c.reference ?? "",
   };
 }
+
+// ---------------------------------------------------------------------------
+// Progress export (spec §15) — one row per progress entry. The Claimed
+// column is the money claimed against that component (or the whole
+// structure), so the unclaimed portion of the progress is visible in
+// the same export. Format designed in Chunk 8 (no existing format was
+// supplied).
+// ---------------------------------------------------------------------------
+
+export const PROGRESS_CSV_COLUMNS = [
+  "Progress Date",
+  "Structure",
+  "Work Component",
+  "Status",
+  "Planned Weight (t)",
+  "Claimed (SAR)",
+  "Note",
+  "Entered By",
+] as const;
+
+export function progressCsvRow(e: ProgressEntryRow): Record<string, unknown> {
+  const claimed = e.component_id ? claimTotalFor(e.structure_id, e.component_id) : claimTotalFor(e.structure_id, null);
+  let plannedWeight: number | "" = "";
+  if (e.component_id) {
+    plannedWeight = listStructureComponents(e.structure_id).find((l) => l.component_id === e.component_id)?.planned_weight ?? "";
+  } else {
+    plannedWeight = getStructure(e.structure_id)?.total_weight ?? "";
+  }
+  return {
+    "Progress Date": e.progress_date,
+    Structure: e.structure_reference ?? "",
+    "Work Component": e.component_label ?? "Whole structure",
+    Status: e.status_label,
+    "Planned Weight (t)": plannedWeight,
+    "Claimed (SAR)": claimed,
+    Note: e.note ?? "",
+    "Entered By": e.created_by_name ?? "",
+  };
+}

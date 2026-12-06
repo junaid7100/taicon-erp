@@ -82,7 +82,11 @@ export default function ProgressPage() {
 
   return (
     <div>
-      <PageHeader title="Progress" subtitle="Click a status to advance it. Progress is physical work only — recording progress never creates revenue, and a payment never changes progress." />
+      <PageHeader title="Progress" subtitle="Click a status to advance it. Progress is physical work only — recording progress never creates revenue, and a payment never changes progress.">
+        <a className={btnSecondary} href="/api/exports/structures?format=csv&kind=progress">CSV</a>
+        <a className={btnSecondary} href="/api/exports/structures?format=xlsx&kind=progress">Excel</a>
+        <a className={btnSecondary} href="/api/exports/structures?format=pdf&kind=progress">PDF</a>
+      </PageHeader>
       <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
         <Card><div className="text-xs text-slate-500">Progress entries</div><div className="text-xl font-semibold">{totals.entries}</div></Card>
         <Card><div className="text-xs text-slate-500">Not started</div><div className="text-xl font-semibold">{totals.notStarted}</div></Card>

@@ -46,6 +46,9 @@ export default function MonthlyAttendancePage() {
     <div>
       <PageHeader title="Monthly attendance" subtitle={`${monthLabel} · Present days, absent days, attendance rate, OT hours, Friday duties, watchman duties (spec §6).`}>
         <Link className={btnSecondary} href="/hr/attendance">Daily attendance</Link>
+        <a className={btnSecondary} href={`/api/exports/hr?format=csv&kind=attendance&month=${month}`}>CSV</a>
+        <a className={btnSecondary} href={`/api/exports/hr?format=xlsx&kind=attendance&month=${month}`}>Excel</a>
+        <a className={btnSecondary} href={`/api/exports/hr?format=pdf&kind=attendance&month=${month}`}>PDF</a>
       </PageHeader>
 
       <Card className="mb-5 p-4">

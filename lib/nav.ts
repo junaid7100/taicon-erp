@@ -91,7 +91,7 @@ export const NAV: NavGroup[] = [
   {
     title: "Insight — Reports",
     links: [
-      { label: "All reports", href: "/reports", roles: ALL, chunk: 8 },
+      { label: "All reports", href: "/reports", roles: ALL, chunk: 0 },
       { label: "Project P&L", href: "/reports/project-pnl", roles: ["FINANCE", "CHIEF_ADMIN"], chunk: 0 },
       { label: "Company P&L", href: "/reports/company-pnl", roles: ["FINANCE", "CHIEF_ADMIN"], chunk: 0 },
       { label: "Consolidated", href: "/reports/consolidated", roles: ["FINANCE", "CHIEF_ADMIN"], chunk: 0 },

@@ -90,6 +90,9 @@ export default function AttendancePage() {
     <div>
       <PageHeader title="Daily attendance" subtitle="HR enters attendance by project and date, from foreman information (spec §6.1). An employee may be Present and perform one or more additional paid duties the same day.">
         <Link className={btnSecondary} href="/hr/attendance/monthly">Monthly view</Link>
+        <a className={btnSecondary} href={`/api/exports/hr?format=csv&kind=attendance&month=${date.slice(0, 7)}`}>CSV</a>
+        <a className={btnSecondary} href={`/api/exports/hr?format=xlsx&kind=attendance&month=${date.slice(0, 7)}`}>Excel</a>
+        <a className={btnSecondary} href={`/api/exports/hr?format=pdf&kind=attendance&month=${date.slice(0, 7)}`}>PDF</a>
       </PageHeader>
 
       <Card className="mb-5 p-4">

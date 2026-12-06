@@ -263,6 +263,25 @@ export function getEquipmentAttendance(id: string): EquipmentAttendanceRow | und
   return row ? withClass(row) : undefined;
 }
 
+/** Attendance rows for a month (or all time), with the classified day
+ *  type — the list the attendance register and the Chunk 8 export share. */
+export function listEquipmentAttendance(filters: { companyId?: string; equipmentId?: string; month?: string } = {}): EquipmentAttendanceRow[] {
+  const db = getDb();
+  const where: string[] = [];
+  const params: (string | number)[] = [];
+  if (filters.companyId) { where.push("e.company_id = ?"); params.push(filters.companyId); }
+  if (filters.equipmentId) { where.push("a.equipment_id = ?"); params.push(filters.equipmentId); }
+  if (filters.month) {
+    const { start, end } = monthRange(filters.month);
+    where.push("a.work_date >= ? AND a.work_date <= ?");
+    params.push(start, end);
+  }
+  const sql = `SELECT ${EQUIPMENT_ATTENDANCE_SELECT}
+    ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
+    ORDER BY a.work_date DESC, e.equipment_code`;
+  return (db.prepare(sql).all(...params) as unknown as EquipmentAttendanceRow[]).map(withClass);
+}
+
 export interface MonthlyEquipmentTotals {
   equipmentId: string;
   equipmentCode: string | null;
@@ -835,5 +854,66 @@ export function timesheetCsvRow(t: TimesheetComputed): Record<string, unknown> {
     "VAT (SAR)": t.vatAmount,
     "Total (SAR)": t.totalAmount,
     "Idle Expense (SAR)": t.idleExpense,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Extra exports (spec §15) — equipment attendance register + vendor
+// account. Formats designed in Chunk 8 (no existing format was supplied).
+// ---------------------------------------------------------------------------
+
+/** Equipment-attendance CSV: one row per attendance day, with the
+ *  classified day type (Used / Idle / Breakdown / Off-Hire). */
+export const EQUIPMENT_ATTENDANCE_CSV_COLUMNS = [
+  "Date",
+  "Equipment Code",
+  "Registration No.",
+  "Project",
+  "Status",
+  "Day Type",
+  "Comment",
+] as const;
+
+export function equipmentAttendanceCsvRow(r: EquipmentAttendanceRow): Record<string, unknown> {
+  return {
+    Date: r.work_date,
+    "Equipment Code": r.equipment_code,
+    "Registration No.": r.registration_no ?? "",
+    Project: r.project_name ?? "Company level",
+    Status: r.status_label ?? "",
+    "Day Type": r.status_class,
+    Comment: r.comment ?? "",
+  };
+}
+
+/** Vendor-account CSV: one row per vendor per month — the spec §10.3
+ *  account (gross rent − deductions applied − prior advances = payable;
+ *  balance = payable − paid). Equipment codes are listed so the row
+ *  stays traceable to the rented assets. */
+export const VENDOR_ACCOUNT_CSV_COLUMNS = [
+  "Vendor",
+  "Month",
+  "Equipment",
+  "Gross Rent (SAR)",
+  "Deductions Applied (SAR)",
+  "Deductions Pending (SAR)",
+  "Prior Advances (SAR)",
+  "Payable (SAR)",
+  "Paid (SAR)",
+  "Balance (SAR)",
+] as const;
+
+export function vendorAccountCsvRow(v: VendorRow, account: VendorAccount): Record<string, unknown> {
+  return {
+    Vendor: v.name,
+    Month: monthLabel(account.month),
+    Equipment: account.equipment.map((e) => e.equipmentCode ?? "?").join("; "),
+    "Gross Rent (SAR)": account.grossRent,
+    "Deductions Applied (SAR)": account.deductionsApplied,
+    "Deductions Pending (SAR)": account.deductionsPending,
+    "Prior Advances (SAR)": account.priorAdvances,
+    "Payable (SAR)": account.payable,
+    "Paid (SAR)": account.paid,
+    "Balance (SAR)": account.balance,
   };
 }

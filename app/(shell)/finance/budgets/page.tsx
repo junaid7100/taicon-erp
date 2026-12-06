@@ -82,6 +82,9 @@ export default function BudgetsPage() {
     <div>
       <PageHeader title="Budgets" subtitle="Budget vs actual, per company or project, category and month (spec §14). Actuals come from the ledger view — the same money-out events the ledger shows.">
         <Link className={btnSecondary} href="/finance/ledger">Money in / out</Link>
+        <a className={btnSecondary} href={`/api/exports/finance?format=csv&kind=budgets&month=${month}`}>CSV</a>
+        <a className={btnSecondary} href={`/api/exports/finance?format=xlsx&kind=budgets&month=${month}`}>Excel</a>
+        <a className={btnSecondary} href={`/api/exports/finance?format=pdf&kind=budgets&month=${month}`}>PDF</a>
       </PageHeader>
 
       {error && <Card className="mb-5 border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</Card>}

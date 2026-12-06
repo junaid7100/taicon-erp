@@ -176,6 +176,9 @@ export default function VendorsPage() {
       <PageHeader title="Vendors" subtitle="Vendor directory and vendor accounts (spec §10.3). Payable = Gross rent − Deductions applied − Prior advances; Balance = Payable − Paid.">
         <Link className={btnSecondary} href="/equipment">Register</Link>
         <Link className={btnSecondary} href="/equipment/timesheets">Timesheets</Link>
+        <a className={btnSecondary} href={`/api/exports/equipment?format=csv&kind=vendor-account&month=${month}`}>Accounts CSV</a>
+        <a className={btnSecondary} href={`/api/exports/equipment?format=xlsx&kind=vendor-account&month=${month}`}>Accounts Excel</a>
+        <a className={btnSecondary} href={`/api/exports/equipment?format=pdf&kind=vendor-account&month=${month}`}>Accounts PDF</a>
       </PageHeader>
 
       {error && <Card className="mb-5 border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</Card>}
