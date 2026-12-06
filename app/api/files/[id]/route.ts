@@ -10,7 +10,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const { id } = await params;
   const row = await getDb().prepare("SELECT * FROM file_assets WHERE id = ?").get(id) as Record<string, unknown> | undefined;
   if (!row) return error("File not found", 404);
-  const stream = getStorage().getStream(String(row.storage_key));
+  const stream = await getStorage().getStream(String(row.storage_key));
   const webStream = Readable.toWeb(stream) as ReadableStream;
   return new Response(webStream, {
     headers: {
