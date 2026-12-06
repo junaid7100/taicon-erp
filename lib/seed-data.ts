@@ -102,6 +102,93 @@ export function seedPayrollData(db: SeedDatabase, now: string): void {
   }
 }
 
+// Chunk 3 finance seed (spec §7.1 example, reproduced exactly).
+// One petty-cash allocation for TAICON: SAR 5,000 to foreman Ahmed Khan
+// (company level — no projects are seeded yet), 2026-12-01.
+// Petty-cash expenses in Dec 2026 total SAR 3,700 (Grocery 800 + Diesel
+// 1,500 + Tools 1,400), and one worker advance of SAR 500 for EMP-0001
+// linked to the allocation — so the allocation's remaining balance is the
+// spec example's SAR 800 (5,000 − 3,700 − 500).
+// The advance is dated 2027-01-05 on purpose: a Dec 2026 payroll run
+// recovers every open advance dated on or before its month-end (Chunk 2),
+// so a December-dated seed advance would change the Chunk 2 worked
+// example (EMP-0001 net SAR 2,755) when that run is re-created. The
+// advance still reduces the allocation balance from the day it is paid,
+// whichever month it falls in. Plus one VAT direct payment (Workshop,
+// base 2,000 + VAT 300 = 2,300) and one G&A expense (Office Rent 4,500).
+export const TEST_PETTY_CASH = {
+  allocation: { id: "c-pc-alloc-1", foremanName: "Ahmed Khan", date: "2026-12-01", amount: 5000, reference: "PC-2026-12-001" },
+  expenses: [
+    { id: "c-exp-seed-1", date: "2026-12-02", category: "Grocery", amount: 800, party: "Lulu Hypermarket", invoice: "INV-1001" },
+    { id: "c-exp-seed-2", date: "2026-12-05", category: "Diesel", amount: 1500, party: "Hail Petrol Station", invoice: "INV-1002" },
+    { id: "c-exp-seed-3", date: "2026-12-08", category: "Tools", amount: 1400, party: "Hail Hardware Store", invoice: "INV-1003" },
+  ],
+  advance: { id: "c-adv-pc-seed-1", linkId: "c-pc-link-1", employeeCode: "EMP-0001", date: "2027-01-05", amount: 500, reference: "ADV-PC-001" },
+  directExpense: { id: "c-exp-seed-4", date: "2026-12-10", category: "Workshop", base: 2000, vatRate: 15, party: "Hail Workshop", invoice: "INV-1004" },
+  gaExpense: { id: "c-exp-seed-5", date: "2026-12-12", gaCategory: "Office Rent", amount: 4500, party: "Office landlord", invoice: "GA-1001" },
+} as const;
+
+/**
+ * Seed the Chunk 3 finance test data. Idempotent: runs only when no
+ * petty-cash allocation exists yet. Called by BOTH seed paths
+ * (lib/db.ts seedIfEmpty and lib/seed.ts), after seedPayrollData, so
+ * local and live seeds agree — the same shared-source rule as Chunks 1–2.
+ */
+export function seedFinanceData(db: SeedDatabase, now: string): void {
+  const count = db.prepare("SELECT COUNT(*) AS n FROM petty_cash_allocations").get() as { n: number };
+  if (count.n > 0) return;
+  const company = db.prepare("SELECT id FROM companies WHERE name = 'TAICON'").get() as { id: string } | undefined;
+  if (!company) return;
+  const mvId = (type: string, label: string): string => {
+    const row = db.prepare("SELECT id FROM master_list_values WHERE type=? AND label=?").get(type, label) as { id: string } | undefined;
+    if (!row) throw new Error(`Seed master value missing: ${type} / ${label}`);
+    return row.id;
+  };
+  const a = TEST_PETTY_CASH.allocation;
+  db.prepare(
+    `INSERT OR IGNORE INTO petty_cash_allocations (id, company_id, project_id, foreman_name, allocation_date, amount, reference, notes, attachment_file_id, created_by_id, created_at, updated_at)
+     VALUES (?, ?, NULL, ?, ?, ?, ?, 'Spec §7.1 example allocation — seed', NULL, NULL, ?, ?)`
+  ).run(a.id, company.id, a.foremanName, a.date, a.amount, a.reference, now, now);
+  const pettyCashMethod = mvId("PAYMENT_METHOD", "Petty Cash");
+  const bankMethod = mvId("PAYMENT_METHOD", "Bank Transfer");
+  for (const e of TEST_PETTY_CASH.expenses) {
+    db.prepare(
+      `INSERT OR IGNORE INTO expenses (id, company_id, project_id, category_id, ga_category_id, is_g_and_a, expense_date,
+         tax_type, base_amount, vat_rate, vat_amount, total_amount, payment_method_id, petty_cash_allocation_id,
+         party, invoice_no, notes, receipt_file_id, created_by_id, created_at, updated_at)
+       VALUES (?, ?, NULL, ?, NULL, 0, ?, 'NON_VAT', ?, NULL, 0, ?, ?, ?, ?, ?, 'Seed expense — spec §7.1 example', NULL, NULL, ?, ?)`
+    ).run(e.id, company.id, mvId("EXPENSE_CATEGORY", e.category), e.date, e.amount, e.amount, pettyCashMethod, a.id, e.party, e.invoice, now, now);
+  }
+  const d = TEST_PETTY_CASH.directExpense;
+  const vat = Math.round((d.base * d.vatRate) / 100 * 100) / 100;
+  db.prepare(
+    `INSERT OR IGNORE INTO expenses (id, company_id, project_id, category_id, ga_category_id, is_g_and_a, expense_date,
+       tax_type, base_amount, vat_rate, vat_amount, total_amount, payment_method_id, petty_cash_allocation_id,
+       party, invoice_no, notes, receipt_file_id, created_by_id, created_at, updated_at)
+     VALUES (?, ?, NULL, ?, NULL, 0, ?, 'VAT', ?, ?, ?, ?, ?, NULL, ?, ?, 'Seed direct payment — VAT example', NULL, NULL, ?, ?)`
+  ).run(d.id, company.id, mvId("EXPENSE_CATEGORY", d.category), d.date, d.base, d.vatRate, vat, d.base + vat, bankMethod, d.party, d.invoice, now, now);
+  const g = TEST_PETTY_CASH.gaExpense;
+  db.prepare(
+    `INSERT OR IGNORE INTO expenses (id, company_id, project_id, category_id, ga_category_id, is_g_and_a, expense_date,
+       tax_type, base_amount, vat_rate, vat_amount, total_amount, payment_method_id, petty_cash_allocation_id,
+       party, invoice_no, notes, receipt_file_id, created_by_id, created_at, updated_at)
+     VALUES (?, ?, NULL, NULL, ?, 1, ?, 'NON_VAT', ?, NULL, 0, ?, ?, NULL, ?, ?, 'Seed Company G&A expense', NULL, NULL, ?, ?)`
+  ).run(g.id, company.id, mvId("GA_CATEGORY", g.gaCategory), g.date, g.amount, g.amount, bankMethod, g.party, g.invoice, now, now);
+  // Worker advance paid from the allocation (Chunk 2 model, reused — not
+  // duplicated). Dated Jan 2027, see the note above.
+  const adv = TEST_PETTY_CASH.advance;
+  const emp = db.prepare("SELECT id FROM employees WHERE employee_code = ?").get(adv.employeeCode) as { id: string } | undefined;
+  if (emp) {
+    db.prepare(
+      `INSERT OR IGNORE INTO employee_advances (id, employee_id, advance_date, amount, reason, reference, recovered_amount, status, recovered_in_run_id, created_by_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 'Personal advance — paid from petty cash (seed)', ?, 0, 'OPEN', NULL, NULL, ?, ?)`
+    ).run(adv.id, emp.id, adv.date, adv.amount, adv.reference, now, now);
+    db.prepare(
+      `INSERT OR IGNORE INTO petty_cash_advance_links (id, allocation_id, advance_id, created_at) VALUES (?, ?, ?, ?)`
+    ).run(adv.linkId, a.id, adv.id, now);
+  }
+}
+
 export const SEED_USERS = [
   { id: "u-chief-admin", fullName: "Chief Admin", username: "chief.admin", role: "CHIEF_ADMIN", password: "Taicon2026!" },
   { id: "u-hr-manager", fullName: "HR Manager", username: "hr.manager", role: "HR", password: "Taicon2026!" },

@@ -15,7 +15,7 @@ import { mkdirSync } from "node:fs";
 import { join, dirname, isAbsolute } from "node:path";
 import { hashSync } from "bcryptjs";
 import { MIGRATION_SQL } from "./db/migration-sql";
-import { SEED_USERS, MASTER_DATA_SEED, seedHrTestData, seedPayrollData } from "./seed-data";
+import { SEED_USERS, MASTER_DATA_SEED, seedHrTestData, seedPayrollData, seedFinanceData } from "./seed-data";
 
 export type Role = "HR" | "FINANCE" | "ADMIN" | "CHIEF_ADMIN";
 
@@ -125,6 +125,9 @@ function seedIfEmpty(database: DatabaseSync) {
   // Chunk 2 base salaries for the 2 test employees (spec §6.2). Same
   // shared helper as npm run db:seed, so local and live seeds agree.
   seedPayrollData(database, now);
+  // Chunk 3 finance test data (spec §7.1 example: 5,000 − 3,700 − 500
+  // = 800 remaining) — same shared helper as npm run db:seed.
+  seedFinanceData(database, now);
 }
 
 export function cuid(): string {

@@ -90,6 +90,14 @@ enum PayrollRunStatus {
   FINAL
 }
 
+// Spec §7.2 — Tax Type on the expense form. VAT shows the VAT amount/rate
+// fields, Non-VAT hides them; the total is base + VAT for VAT, base for
+// Non-VAT.
+enum TaxType {
+  VAT
+  NON_VAT
+}
+
 model User {
   id             String         @id @default(cuid())
   fullName       String         @map("full_name")
@@ -121,9 +129,11 @@ model Company {
   createdAt        DateTime      @default(now()) @map("created_at")
   updatedAt        DateTime      @updatedAt @map("updated_at")
 
-  projects    Project[]
-  employees   Employee[]
-  payrollRuns PayrollRun[]
+  projects             Project[]
+  employees            Employee[]
+  payrollRuns          PayrollRun[]
+  pettyCashAllocations PettyCashAllocation[]
+  expenses             Expense[]
 
   @@map("companies")
 }
@@ -146,6 +156,9 @@ model Project {
   employees Employee[]
 
   attendance EmployeeAttendance[]
+
+  pettyCashAllocations PettyCashAllocation[]
+  expenses             Expense[]
 
   @@index([companyId])
   @@map("projects")
@@ -172,6 +185,9 @@ model MasterListValue {
   employeesAsOccupation   Employee[]              @relation("EmployeeOccupation")
   employeeDocumentsAsType EmployeeDocument[]      @relation("DocumentTypeDocs")
   deductionsAsType        EmployeeDeduction[]     @relation("DeductionType")
+  expensesAsCategory      Expense[]               @relation("ExpenseCategory")
+  expensesAsPaymentMethod Expense[]               @relation("ExpensePaymentMethod")
+  expensesAsGaCategory    Expense[]               @relation("ExpenseGaCategory")
 
   @@unique([type, label])
   @@index([type, isActive])
@@ -421,20 +437,21 @@ model EmployeeAttendance {
 // the full remaining balance (see lib/payroll.ts). recoveredInRunId ties the
 // recovery to exactly one run, so a recompute never recovers twice.
 model EmployeeAdvance {
-  id               String        @id @default(cuid())
-  employeeId       String        @map("employee_id")
-  employee         Employee      @relation(fields: [employeeId], references: [id])
-  advanceDate      DateTime      @map("advance_date")
+  id               String                @id @default(cuid())
+  employeeId       String                @map("employee_id")
+  employee         Employee              @relation(fields: [employeeId], references: [id])
+  advanceDate      DateTime              @map("advance_date")
   amount           Float
   reason           String?
   reference        String?
-  recoveredAmount  Float         @default(0) @map("recovered_amount")
-  status           AdvanceStatus @default(OPEN)
-  recoveredInRunId String?       @map("recovered_in_run_id")
-  recoveredInRun   PayrollRun?   @relation("AdvanceRecoveryRun", fields: [recoveredInRunId], references: [id])
-  createdById      String?       @map("created_by_id")
-  createdAt        DateTime      @default(now()) @map("created_at")
-  updatedAt        DateTime      @updatedAt @map("updated_at")
+  recoveredAmount  Float                 @default(0) @map("recovered_amount")
+  status           AdvanceStatus         @default(OPEN)
+  recoveredInRunId String?               @map("recovered_in_run_id")
+  recoveredInRun   PayrollRun?           @relation("AdvanceRecoveryRun", fields: [recoveredInRunId], references: [id])
+  pettyCashLink    PettyCashAdvanceLink?
+  createdById      String?               @map("created_by_id")
+  createdAt        DateTime              @default(now()) @map("created_at")
+  updatedAt        DateTime              @updatedAt @map("updated_at")
 
   @@index([employeeId])
   @@index([status])
@@ -516,6 +533,108 @@ model PayrollLine {
   @@unique([runId, employeeId])
   @@index([employeeId])
   @@map("payroll_lines")
+}
+
+// Spec §7.1 — petty cash. Finance allocates cash to a foreman (who has
+// NO login — the recipient is a free-text name) for a project, or at
+// company level. Site expenses and worker advances reduce the balance:
+//   Remaining = Allocated − Petty-cash expenses − Linked worker advances.
+// Spec example: 5,000 − 3,700 − 500 = 800. The balance is always computed
+// from the transactions (never stored), so it can never drift; see
+// lib/finance.ts allocationBalance().
+model PettyCashAllocation {
+  id               String   @id @default(cuid())
+  companyId        String   @map("company_id")
+  company          Company  @relation(fields: [companyId], references: [id])
+  projectId        String?  @map("project_id")
+  project          Project? @relation(fields: [projectId], references: [id])
+  foremanName      String   @map("foreman_name") // recipient — foremen have no ERP login
+  allocationDate   DateTime @map("allocation_date") // stored as YYYY-MM-DD
+  amount           Float
+  reference        String?
+  notes            String?
+  attachmentFileId String?  @map("attachment_file_id") // file_assets id, via Chunk 0 file API
+  createdById      String?  @map("created_by_id")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  expenses     Expense[]
+  advanceLinks PettyCashAdvanceLink[]
+
+  @@index([companyId])
+  @@index([projectId])
+  @@index([allocationDate])
+  @@map("petty_cash_allocations")
+}
+
+// Spec §7.2–7.3, §7.5 — ONE expense model for project expenses, direct
+// payments and Company G&A. Payment Method (Master Data) is what
+// distinguishes a petty-cash expense from a direct payment — no separate
+// DirectPayment table (spec §7.3 / comparison §4 §18).
+//   - Project expense: projectId set, categoryId set, isGAndA = false.
+//   - Company G&A: projectId NULL, gaCategoryId set, isGAndA = true;
+//     feeds the Company P&L in Chunk 7 (see chunks/03-finance-spending.md
+//     for the Chunk 7 consumption contract).
+//   - VAT: vatRate required, vatAmount = base × rate ÷ 100 (rounded to 2),
+//     totalAmount = base + vat. Non-VAT: vat 0, total = base.
+//   - Petty Cash payment: pettyCashAllocationId required; the expense
+//     reduces that allocation's balance, and is BLOCKED (400) when it
+//     would take the balance below zero (see lib/finance.ts).
+// Receipts attach through the Chunk 0 file-storage API (owner type
+// "Expense", owner id = expense id); receiptFileId is the primary receipt.
+model Expense {
+  id                    String               @id @default(cuid())
+  companyId             String               @map("company_id")
+  company               Company              @relation(fields: [companyId], references: [id])
+  projectId             String?              @map("project_id")
+  project               Project?             @relation(fields: [projectId], references: [id])
+  categoryId            String?              @map("category_id")
+  category              MasterListValue?     @relation("ExpenseCategory", fields: [categoryId], references: [id])
+  gaCategoryId          String?              @map("ga_category_id")
+  gaCategory            MasterListValue?     @relation("ExpenseGaCategory", fields: [gaCategoryId], references: [id])
+  isGAndA               Boolean              @default(false) @map("is_g_and_a")
+  expenseDate           DateTime             @map("expense_date") // stored as YYYY-MM-DD
+  taxType               TaxType              @default(NON_VAT) @map("tax_type")
+  baseAmount            Float                @map("base_amount")
+  vatRate               Float?               @map("vat_rate") // percent, e.g. 15 — required when taxType = VAT
+  vatAmount             Float                @default(0) @map("vat_amount")
+  totalAmount           Float                @map("total_amount")
+  paymentMethodId       String               @map("payment_method_id")
+  paymentMethod         MasterListValue      @relation("ExpensePaymentMethod", fields: [paymentMethodId], references: [id])
+  pettyCashAllocationId String?              @map("petty_cash_allocation_id")
+  pettyCashAllocation   PettyCashAllocation? @relation(fields: [pettyCashAllocationId], references: [id])
+  party                 String?
+  invoiceNo             String?              @map("invoice_no")
+  notes                 String?
+  receiptFileId         String?              @map("receipt_file_id") // file_assets id, via Chunk 0 file API
+  createdById           String?              @map("created_by_id")
+  createdAt             DateTime             @default(now()) @map("created_at")
+  updatedAt             DateTime             @updatedAt @map("updated_at")
+
+  @@index([companyId])
+  @@index([projectId])
+  @@index([categoryId])
+  @@index([gaCategoryId])
+  @@index([expenseDate])
+  @@index([pettyCashAllocationId])
+  @@map("expenses")
+}
+
+// Spec §7.1 — a worker advance (Chunk 2 employee_advances, NOT duplicated
+// here) paid out of a petty-cash allocation reduces that allocation's
+// balance. One advance is paid from at most one allocation (unique
+// advanceId); the amount subtracted is the advance's full amount, whether
+// or not payroll has recovered it yet — the cash has left the allocation.
+model PettyCashAdvanceLink {
+  id           String              @id @default(cuid())
+  allocationId String              @map("allocation_id")
+  allocation   PettyCashAllocation @relation(fields: [allocationId], references: [id])
+  advanceId    String              @unique @map("advance_id")
+  advance      EmployeeAdvance     @relation(fields: [advanceId], references: [id])
+  createdAt    DateTime            @default(now()) @map("created_at")
+
+  @@index([allocationId])
+  @@map("petty_cash_advance_links")
 }
 
 // Simple key/value config (e.g. expiry-alert window = 30 days, confirmed 6 Dec 2026).

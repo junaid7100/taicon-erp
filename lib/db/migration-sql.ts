@@ -302,4 +302,63 @@ CREATE TABLE IF NOT EXISTS payroll_lines (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_payroll_line_unique ON payroll_lines(run_id, employee_id);
 CREATE INDEX IF NOT EXISTS idx_payroll_line_employee ON payroll_lines(employee_id);
+
+-- Chunk 3 DDL — petty cash, expenses (incl. Company G&A), petty-cash
+-- advance links (spec §7). Mirrors prisma/schema.prisma exactly.
+CREATE TABLE IF NOT EXISTS petty_cash_allocations (
+  id TEXT PRIMARY KEY,
+  company_id TEXT NOT NULL REFERENCES companies(id),
+  project_id TEXT REFERENCES projects(id),
+  foreman_name TEXT NOT NULL,
+  allocation_date TEXT NOT NULL,
+  amount REAL NOT NULL CHECK (amount > 0),
+  reference TEXT,
+  notes TEXT,
+  attachment_file_id TEXT REFERENCES file_assets(id),
+  created_by_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_pc_alloc_company ON petty_cash_allocations(company_id);
+CREATE INDEX IF NOT EXISTS idx_pc_alloc_project ON petty_cash_allocations(project_id);
+CREATE INDEX IF NOT EXISTS idx_pc_alloc_date ON petty_cash_allocations(allocation_date);
+
+CREATE TABLE IF NOT EXISTS expenses (
+  id TEXT PRIMARY KEY,
+  company_id TEXT NOT NULL REFERENCES companies(id),
+  project_id TEXT REFERENCES projects(id),
+  category_id TEXT REFERENCES master_list_values(id),
+  ga_category_id TEXT REFERENCES master_list_values(id),
+  is_g_and_a INTEGER NOT NULL DEFAULT 0 CHECK (is_g_and_a IN (0,1)),
+  expense_date TEXT NOT NULL,
+  tax_type TEXT NOT NULL DEFAULT 'NON_VAT' CHECK (tax_type IN ('VAT','NON_VAT')),
+  base_amount REAL NOT NULL CHECK (base_amount >= 0),
+  vat_rate REAL CHECK (vat_rate IS NULL OR vat_rate >= 0),
+  vat_amount REAL NOT NULL DEFAULT 0 CHECK (vat_amount >= 0),
+  total_amount REAL NOT NULL CHECK (total_amount >= 0),
+  payment_method_id TEXT NOT NULL REFERENCES master_list_values(id),
+  petty_cash_allocation_id TEXT REFERENCES petty_cash_allocations(id),
+  party TEXT,
+  invoice_no TEXT,
+  notes TEXT,
+  receipt_file_id TEXT REFERENCES file_assets(id),
+  created_by_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((is_g_and_a = 0 AND category_id IS NOT NULL AND ga_category_id IS NULL) OR (is_g_and_a = 1 AND ga_category_id IS NOT NULL AND category_id IS NULL AND project_id IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_exp_company ON expenses(company_id);
+CREATE INDEX IF NOT EXISTS idx_exp_project ON expenses(project_id);
+CREATE INDEX IF NOT EXISTS idx_exp_category ON expenses(category_id);
+CREATE INDEX IF NOT EXISTS idx_exp_ga_category ON expenses(ga_category_id);
+CREATE INDEX IF NOT EXISTS idx_exp_date ON expenses(expense_date);
+CREATE INDEX IF NOT EXISTS idx_exp_pc_alloc ON expenses(petty_cash_allocation_id);
+
+CREATE TABLE IF NOT EXISTS petty_cash_advance_links (
+  id TEXT PRIMARY KEY,
+  allocation_id TEXT NOT NULL REFERENCES petty_cash_allocations(id),
+  advance_id TEXT NOT NULL UNIQUE REFERENCES employee_advances(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_pc_adv_link_alloc ON petty_cash_advance_links(allocation_id);
 `;

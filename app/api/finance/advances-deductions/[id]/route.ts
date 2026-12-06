@@ -1,17 +1,24 @@
-import { getDb, nowIso } from "@/lib/db";
+import { getDb, nowIso, cuid } from "@/lib/db";
 import { requireRoles, json, error } from "@/lib/api";
 import { writeAudit } from "@/lib/audit";
 import { isValidDate } from "@/lib/payroll";
+import { allocationBalance, round2 } from "@/lib/finance";
 
 // One advance or deduction — spec §7.4. An applied record (advance
 // recovered by a run, deduction applied to a run) can no longer be edited:
 // the payroll line that consumed it must stay traceable. Unapplied records
 // may be corrected by Finance.
+// Chunk 3 (spec §7.1): an unrecovered advance's petty-cash link may also
+// be set, changed or removed here; the balance is re-checked excluding
+// the advance itself, so an edit can never push an allocation negative.
 const ROLES = ["FINANCE", "CHIEF_ADMIN"] as const;
 
 const ADVANCE_SELECT = `
-  a.*, e.full_name AS employee_name, e.employee_code AS employee_code
+  a.*, e.full_name AS employee_name, e.employee_code AS employee_code,
+  l.allocation_id AS petty_cash_allocation_id, pc.foreman_name AS petty_cash_foreman
   FROM employee_advances a LEFT JOIN employees e ON e.id = a.employee_id
+  LEFT JOIN petty_cash_advance_links l ON l.advance_id = a.id
+  LEFT JOIN petty_cash_allocations pc ON pc.id = l.allocation_id
 `;
 const DEDUCTION_SELECT = `
   d.*, e.full_name AS employee_name, e.employee_code AS employee_code,
@@ -67,17 +74,50 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     }
     changes.deduction_type_id = body.deductionTypeId || null;
   }
-  if (Object.keys(changes).length === 0) return error("Nothing to update", 400);
+  if (Object.keys(changes).length === 0 && body.pettyCashAllocationId === undefined) return error("Nothing to update", 400);
+  // Petty-cash link (advances only, Chunk 3, spec §7.1): work out the
+  // effective link and amount after this edit, then re-check the balance
+  // excluding this advance, so an edit can never push an allocation
+  // negative. A recovered advance never reaches here (blocked above).
+  let linkChange: string | null | undefined;
+  if (kind === "advance" && body.pettyCashAllocationId !== undefined) {
+    linkChange = body.pettyCashAllocationId ? String(body.pettyCashAllocationId) : null;
+    if (linkChange) {
+      const alloc = getDb().prepare("SELECT id FROM petty_cash_allocations WHERE id = ?").get(linkChange) as { id: string } | undefined;
+      if (!alloc) return error("Petty-cash allocation not found", 400);
+      const effectiveAmount = changes.amount !== undefined ? Number(changes.amount) : Number(row.amount);
+      const balance = allocationBalance(linkChange, { advanceId: id });
+      if (round2(effectiveAmount) > balance.remaining) {
+        return error(`This advance (SAR ${round2(effectiveAmount).toLocaleString("en-US")}) exceeds the remaining petty-cash balance of SAR ${balance.remaining.toLocaleString("en-US")}`, 400);
+      }
+    }
+  } else if (kind === "advance" && changes.amount !== undefined && row.petty_cash_allocation_id) {
+    // Amount changed on an advance already paid from petty cash.
+    const balance = allocationBalance(String(row.petty_cash_allocation_id), { advanceId: id });
+    if (round2(Number(changes.amount)) > balance.remaining) {
+      return error(`This advance (SAR ${round2(Number(changes.amount)).toLocaleString("en-US")}) exceeds the remaining petty-cash balance of SAR ${balance.remaining.toLocaleString("en-US")}`, 400);
+    }
+  }
   const table = kind === "advance" ? "employee_advances" : "employee_deductions";
-  const cols = Object.keys(changes);
-  getDb()
-    .prepare(`UPDATE ${table} SET ${cols.map((c) => `${c} = ?`).join(", ")}, updated_at = ? WHERE id = ?`)
-    .run(...(Object.values(changes) as (string | number | null)[]), nowIso(), id);
+  if (Object.keys(changes).length > 0) {
+    const cols = Object.keys(changes);
+    getDb()
+      .prepare(`UPDATE ${table} SET ${cols.map((c) => `${c} = ?`).join(", ")}, updated_at = ? WHERE id = ?`)
+      .run(...(Object.values(changes) as (string | number | null)[]), nowIso(), id);
+  }
+  if (linkChange !== undefined) {
+    getDb().prepare("DELETE FROM petty_cash_advance_links WHERE advance_id = ?").run(id);
+    if (linkChange) {
+      getDb()
+        .prepare("INSERT INTO petty_cash_advance_links (id, allocation_id, advance_id, created_at) VALUES (?, ?, ?, ?)")
+        .run(cuid(), linkChange, id, nowIso());
+    }
+  }
   writeAudit({
     actor: auth.user, action: "UPDATE", recordType: kind === "advance" ? "EmployeeAdvance" : "EmployeeDeduction", recordId: id,
     summary: `Updated ${kind} of SAR ${row.amount} for ${row.employee_code}`,
-    oldValue: { amount: row.amount, reason: row.reason, reference: row.reference },
-    newValue: changes,
+    oldValue: { amount: row.amount, reason: row.reason, reference: row.reference, pettyCashAllocationId: row.petty_cash_allocation_id ?? null },
+    newValue: { ...changes, ...(linkChange !== undefined ? { pettyCashAllocationId: linkChange } : {}) },
   });
   return json(find(id)!.kind === "advance" ? { advance: find(id)!.row } : { deduction: find(id)!.row });
 }
