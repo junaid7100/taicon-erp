@@ -15,7 +15,7 @@ import { mkdirSync } from "node:fs";
 import { join, dirname, isAbsolute } from "node:path";
 import { hashSync } from "bcryptjs";
 import { MIGRATION_SQL } from "./db/migration-sql";
-import { SEED_USERS, MASTER_DATA_SEED, seedHrTestData, seedPayrollData, seedFinanceData, seedEquipmentData } from "./seed-data";
+import { SEED_USERS, MASTER_DATA_SEED, seedHrTestData, seedPayrollData, seedFinanceData, seedEquipmentData, seedInventoryData } from "./seed-data";
 
 export type Role = "HR" | "FINANCE" | "ADMIN" | "CHIEF_ADMIN";
 
@@ -132,6 +132,10 @@ function seedIfEmpty(database: DatabaseSync) {
   // 57,000 ÷ 20 = 2,850; owned Hilux 30,000 ÷ 30 × 8 = 8,000 idle) —
   // same shared helper as npm run db:seed.
   seedEquipmentData(database, now);
+  // Chunk 5 inventory test data (spec §12 example: SAR 5,000 PPE purchase
+  // = SAR 5,000 expense + stock increase) — same shared helper as
+  // npm run db:seed.
+  seedInventoryData(database, now);
 }
 
 export function cuid(): string {

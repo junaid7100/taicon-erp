@@ -541,4 +541,127 @@ CREATE TABLE IF NOT EXISTS vendor_payments (
 );
 CREATE INDEX IF NOT EXISTS idx_vpay_vendor ON vendor_payments(vendor_id);
 CREATE INDEX IF NOT EXISTS idx_vpay_month ON vendor_payments(month);
+
+-- Chunk 5 — Inventory (spec §12). Mirrors prisma/schema.prisma.
+CREATE TABLE IF NOT EXISTS inventory_items (
+  id TEXT PRIMARY KEY,
+  company_id TEXT NOT NULL REFERENCES companies(id),
+  name TEXT NOT NULL,
+  category_id TEXT NOT NULL REFERENCES master_list_values(id),
+  unit_id TEXT NOT NULL REFERENCES master_list_values(id),
+  description TEXT,
+  min_stock REAL NOT NULL DEFAULT 0 CHECK (min_stock >= 0),
+  reissue_interval_days INTEGER CHECK (reissue_interval_days IS NULL OR reissue_interval_days > 0),
+  is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0,1)),
+  created_by_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_invitem_company ON inventory_items(company_id);
+CREATE INDEX IF NOT EXISTS idx_invitem_category ON inventory_items(category_id);
+
+CREATE TABLE IF NOT EXISTS item_variants (
+  id TEXT PRIMARY KEY,
+  item_id TEXT NOT NULL REFERENCES inventory_items(id),
+  label TEXT NOT NULL,
+  is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0,1)),
+  created_by_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (item_id, label)
+);
+CREATE INDEX IF NOT EXISTS idx_variant_item ON item_variants(item_id);
+
+CREATE TABLE IF NOT EXISTS inventory_stores (
+  id TEXT PRIMARY KEY,
+  company_id TEXT NOT NULL REFERENCES companies(id),
+  project_id TEXT REFERENCES projects(id),
+  name TEXT NOT NULL,
+  location TEXT,
+  is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0,1)),
+  created_by_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_invstore_company ON inventory_stores(company_id);
+CREATE INDEX IF NOT EXISTS idx_invstore_project ON inventory_stores(project_id);
+
+CREATE TABLE IF NOT EXISTS inventory_receipts (
+  id TEXT PRIMARY KEY,
+  store_id TEXT NOT NULL REFERENCES inventory_stores(id),
+  item_id TEXT NOT NULL REFERENCES inventory_items(id),
+  variant_id TEXT REFERENCES item_variants(id),
+  receipt_date TEXT NOT NULL,
+  quantity REAL NOT NULL CHECK (quantity > 0),
+  unit_cost REAL NOT NULL CHECK (unit_cost >= 0),
+  total_cost REAL NOT NULL CHECK (total_cost >= 0),
+  expense_id TEXT REFERENCES expenses(id),
+  reference TEXT,
+  remarks TEXT,
+  created_by_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_invrec_store ON inventory_receipts(store_id);
+CREATE INDEX IF NOT EXISTS idx_invrec_item ON inventory_receipts(item_id);
+CREATE INDEX IF NOT EXISTS idx_invrec_variant ON inventory_receipts(variant_id);
+CREATE INDEX IF NOT EXISTS idx_invrec_date ON inventory_receipts(receipt_date);
+
+CREATE TABLE IF NOT EXISTS inventory_issues (
+  id TEXT PRIMARY KEY,
+  employee_id TEXT NOT NULL REFERENCES employees(id),
+  store_id TEXT NOT NULL REFERENCES inventory_stores(id),
+  item_id TEXT NOT NULL REFERENCES inventory_items(id),
+  variant_id TEXT REFERENCES item_variants(id),
+  issue_date TEXT NOT NULL,
+  quantity REAL NOT NULL CHECK (quantity > 0),
+  remarks TEXT,
+  early_issue INTEGER NOT NULL DEFAULT 0 CHECK (early_issue IN (0,1)),
+  approved_by_id TEXT REFERENCES users(id),
+  approved_at TEXT,
+  approval_note TEXT,
+  deduction_id TEXT REFERENCES employee_deductions(id),
+  created_by_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_inviss_employee ON inventory_issues(employee_id);
+CREATE INDEX IF NOT EXISTS idx_inviss_store ON inventory_issues(store_id);
+CREATE INDEX IF NOT EXISTS idx_inviss_item ON inventory_issues(item_id);
+CREATE INDEX IF NOT EXISTS idx_inviss_date ON inventory_issues(issue_date);
+
+CREATE TABLE IF NOT EXISTS inventory_returns (
+  id TEXT PRIMARY KEY,
+  employee_id TEXT NOT NULL REFERENCES employees(id),
+  store_id TEXT NOT NULL REFERENCES inventory_stores(id),
+  item_id TEXT NOT NULL REFERENCES inventory_items(id),
+  variant_id TEXT REFERENCES item_variants(id),
+  return_date TEXT NOT NULL,
+  quantity REAL NOT NULL CHECK (quantity > 0),
+  condition TEXT NOT NULL CHECK (condition IN ('GOOD','DAMAGED')),
+  remarks TEXT,
+  created_by_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_invret_employee ON inventory_returns(employee_id);
+CREATE INDEX IF NOT EXISTS idx_invret_store ON inventory_returns(store_id);
+CREATE INDEX IF NOT EXISTS idx_invret_item ON inventory_returns(item_id);
+CREATE INDEX IF NOT EXISTS idx_invret_date ON inventory_returns(return_date);
+
+CREATE TABLE IF NOT EXISTS inventory_adjustments (
+  id TEXT PRIMARY KEY,
+  store_id TEXT NOT NULL REFERENCES inventory_stores(id),
+  item_id TEXT NOT NULL REFERENCES inventory_items(id),
+  variant_id TEXT REFERENCES item_variants(id),
+  adjustment_date TEXT NOT NULL,
+  quantity REAL NOT NULL CHECK (quantity != 0),
+  reason TEXT NOT NULL,
+  created_by_id TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_invadj_store ON inventory_adjustments(store_id);
+CREATE INDEX IF NOT EXISTS idx_invadj_item ON inventory_adjustments(item_id);
+CREATE INDEX IF NOT EXISTS idx_invadj_date ON inventory_adjustments(adjustment_date);
 `;

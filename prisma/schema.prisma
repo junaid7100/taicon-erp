@@ -157,6 +157,8 @@ model Company {
   expenses             Expense[]
   vendors              Vendor[]
   equipment            Equipment[]
+  inventoryItems       InventoryItem[]
+  inventoryStores      InventoryStore[]
 
   @@map("companies")
 }
@@ -185,6 +187,7 @@ model Project {
   equipment            Equipment[]
   equipmentAllocations EquipmentAllocation[]
   equipmentAttendance  EquipmentAttendance[]
+  inventoryStores      InventoryStore[]
 
   @@index([companyId])
   @@map("projects")
@@ -218,6 +221,8 @@ model MasterListValue {
   equipmentAttendanceAsStatus EquipmentAttendance[]   @relation("EquipmentAttendanceStatus")
   equipmentDocumentsAsType    EquipmentDocument[]     @relation("EquipmentDocumentType")
   vendorPaymentsAsMethod      VendorPayment[]         @relation("VendorPaymentMethod")
+  itemsAsCategory             InventoryItem[]         @relation("InventoryItemCategory")
+  itemsAsUnit                 InventoryItem[]         @relation("InventoryItemUnit")
 
   @@unique([type, label])
   @@index([type, isActive])
@@ -263,11 +268,13 @@ model Employee {
   documents EmployeeDocument[]
   history   EmployeeHistory[]
 
-  salaryProfile SalaryProfile?
-  attendance    EmployeeAttendance[]
-  advances      EmployeeAdvance[]
-  deductions    EmployeeDeduction[]
-  payrollLines  PayrollLine[]
+  salaryProfile    SalaryProfile?
+  attendance       EmployeeAttendance[]
+  advances         EmployeeAdvance[]
+  deductions       EmployeeDeduction[]
+  payrollLines     PayrollLine[]
+  inventoryIssues  InventoryIssue[]
+  inventoryReturns InventoryReturn[]
 
   @@index([companyId])
   @@index([occupationId])
@@ -960,4 +967,208 @@ model VendorPayment {
   @@index([vendorId])
   @@index([month])
   @@map("vendor_payments")
+}
+
+// ---------------------------------------------------------------------------
+// Chunk 5 — Inventory (spec §12)
+// ---------------------------------------------------------------------------
+
+enum ReturnCondition {
+  GOOD
+  DAMAGED
+}
+
+// Spec §12 — an item is the master record; the stockable unit is an item +
+// one variant (sizes or colours, one at a time — never fixed size columns,
+// spec §1). Re-issue interval in days (e.g. uniform 4 months = 120 days,
+// boots 6 months = 180 days); min. stock drives the low-stock alert.
+model InventoryItem {
+  id                  String          @id @default(cuid())
+  companyId           String          @map("company_id")
+  company             Company         @relation(fields: [companyId], references: [id])
+  name                String
+  categoryId          String          @map("category_id")
+  category            MasterListValue @relation("InventoryItemCategory", fields: [categoryId], references: [id])
+  unitId              String          @map("unit_id")
+  unit                MasterListValue @relation("InventoryItemUnit", fields: [unitId], references: [id])
+  description         String?
+  minStock            Float           @default(0) @map("min_stock")
+  reissueIntervalDays Int?            @map("reissue_interval_days")
+  isActive            Boolean         @default(true) @map("is_active")
+  createdById         String?         @map("created_by_id")
+  createdAt           DateTime        @default(now()) @map("created_at")
+  updatedAt           DateTime        @updatedAt @map("updated_at")
+
+  variants    ItemVariant[]
+  receipts    InventoryReceipt[]
+  issues      InventoryIssue[]
+  returns     InventoryReturn[]
+  adjustments InventoryAdjustment[]
+
+  @@index([companyId])
+  @@index([categoryId])
+  @@map("inventory_items")
+}
+
+// One variant of an item, e.g. "Size 43" or "White". A variant label is
+// unique per item; deactivation hides it from new transactions.
+model ItemVariant {
+  id          String        @id @default(cuid())
+  itemId      String        @map("item_id")
+  item        InventoryItem @relation(fields: [itemId], references: [id])
+  label       String
+  isActive    Boolean       @default(true) @map("is_active")
+  createdById String?       @map("created_by_id")
+  createdAt   DateTime      @default(now()) @map("created_at")
+  updatedAt   DateTime      @updatedAt @map("updated_at")
+
+  receipts    InventoryReceipt[]
+  issues      InventoryIssue[]
+  returns     InventoryReturn[]
+  adjustments InventoryAdjustment[]
+
+  @@unique([itemId, label])
+  @@index([itemId])
+  @@map("item_variants")
+}
+
+// Spec §12 — a store belongs to a company and optionally a project.
+model InventoryStore {
+  id          String   @id @default(cuid())
+  companyId   String   @map("company_id")
+  company     Company  @relation(fields: [companyId], references: [id])
+  projectId   String?  @map("project_id")
+  project     Project? @relation(fields: [projectId], references: [id])
+  name        String
+  location    String?
+  isActive    Boolean  @default(true) @map("is_active")
+  createdById String?  @map("created_by_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  receipts    InventoryReceipt[]
+  issues      InventoryIssue[]
+  returns     InventoryReturn[]
+  adjustments InventoryAdjustment[]
+
+  @@index([companyId])
+  @@index([projectId])
+  @@map("inventory_stores")
+}
+
+// Spec §12 — a receipt increases stock AND is an expense immediately
+// (spec example: SAR 5,000 PPE purchase = SAR 5,000 expense + stock
+// increase). The purchase cost is stored here (unitCost × quantity) and
+// the linked Chunk 3 expense row is expenseId — one purchase, one expense
+// row, so Chunk 7 counts it once as a project cost and once as stock.
+model InventoryReceipt {
+  id          String         @id @default(cuid())
+  storeId     String         @map("store_id")
+  store       InventoryStore @relation(fields: [storeId], references: [id])
+  itemId      String         @map("item_id")
+  item        InventoryItem  @relation(fields: [itemId], references: [id])
+  variantId   String?        @map("variant_id")
+  variant     ItemVariant?   @relation(fields: [variantId], references: [id])
+  receiptDate DateTime       @map("receipt_date") // stored as YYYY-MM-DD
+  quantity    Float
+  unitCost    Float          @map("unit_cost") // SAR per unit
+  totalCost   Float          @map("total_cost") // quantity × unitCost (SAR)
+  expenseId   String?        @map("expense_id") // linked expenses row (Chunk 3)
+  reference   String?
+  remarks     String?
+  createdById String?        @map("created_by_id")
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+
+  @@index([storeId])
+  @@index([itemId])
+  @@index([variantId])
+  @@index([receiptDate])
+  @@map("inventory_receipts")
+}
+
+// Spec §12 — an issue takes stock out and adds to the employee's
+// holdings. Issuing before the item's re-issue interval sets earlyIssue
+// and requires approval (approvedById/approvedAt/approvalNote); an early
+// issue may also link a Chunk 2 payroll deduction (deductionId).
+model InventoryIssue {
+  id           String         @id @default(cuid())
+  employeeId   String         @map("employee_id")
+  employee     Employee       @relation(fields: [employeeId], references: [id])
+  storeId      String         @map("store_id")
+  store        InventoryStore @relation(fields: [storeId], references: [id])
+  itemId       String         @map("item_id")
+  item         InventoryItem  @relation(fields: [itemId], references: [id])
+  variantId    String?        @map("variant_id")
+  variant      ItemVariant?   @relation(fields: [variantId], references: [id])
+  issueDate    DateTime       @map("issue_date") // stored as YYYY-MM-DD
+  quantity     Float
+  remarks      String?
+  earlyIssue   Boolean        @default(false) @map("early_issue")
+  approvedById String?        @map("approved_by_id")
+  approvedAt   DateTime?      @map("approved_at")
+  approvalNote String?        @map("approval_note")
+  deductionId  String?        @map("deduction_id") // linked employee_deductions row (Chunk 2)
+  createdById  String?        @map("created_by_id")
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+
+  @@index([employeeId])
+  @@index([storeId])
+  @@index([itemId])
+  @@index([issueDate])
+  @@map("inventory_issues")
+}
+
+// Spec §12 — a return reduces the employee's holdings. A Good return
+// restocks (balance + quantity); a Damaged return stays visible but is
+// NOT available for re-issue (balance unchanged).
+model InventoryReturn {
+  id          String          @id @default(cuid())
+  employeeId  String          @map("employee_id")
+  employee    Employee        @relation(fields: [employeeId], references: [id])
+  storeId     String          @map("store_id")
+  store       InventoryStore  @relation(fields: [storeId], references: [id])
+  itemId      String          @map("item_id")
+  item        InventoryItem   @relation(fields: [itemId], references: [id])
+  variantId   String?         @map("variant_id")
+  variant     ItemVariant?    @relation(fields: [variantId], references: [id])
+  returnDate  DateTime        @map("return_date") // stored as YYYY-MM-DD
+  quantity    Float
+  condition   ReturnCondition
+  remarks     String?
+  createdById String?         @map("created_by_id")
+  createdAt   DateTime        @default(now()) @map("created_at")
+  updatedAt   DateTime        @updatedAt @map("updated_at")
+
+  @@index([employeeId])
+  @@index([storeId])
+  @@index([itemId])
+  @@index([returnDate])
+  @@map("inventory_returns")
+}
+
+// Spec §12 — stock corrections. API-only by design (the live Adjustments
+// page has no create button): recorded through the API with a mandatory
+// reason and a full audit entry. Quantity is signed (+ adds, − removes),
+// never 0.
+model InventoryAdjustment {
+  id             String         @id @default(cuid())
+  storeId        String         @map("store_id")
+  store          InventoryStore @relation(fields: [storeId], references: [id])
+  itemId         String         @map("item_id")
+  item           InventoryItem  @relation(fields: [itemId], references: [id])
+  variantId      String?        @map("variant_id")
+  variant        ItemVariant?   @relation(fields: [variantId], references: [id])
+  adjustmentDate DateTime       @map("adjustment_date") // stored as YYYY-MM-DD
+  quantity       Float
+  reason         String
+  createdById    String?        @map("created_by_id")
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+
+  @@index([storeId])
+  @@index([itemId])
+  @@index([adjustmentDate])
+  @@map("inventory_adjustments")
 }

@@ -6,7 +6,7 @@
 //   §9.1, §16), so dropdowns are usable from day one instead of empty.
 import { getDb, cuid, nowIso } from "./db";
 import { hashPassword } from "./auth";
-import { SEED_USERS, MASTER_DATA_SEED, seedHrTestData, seedPayrollData, seedFinanceData, seedEquipmentData } from "./seed-data";
+import { SEED_USERS, MASTER_DATA_SEED, seedHrTestData, seedPayrollData, seedFinanceData, seedEquipmentData, seedInventoryData } from "./seed-data";
 
 export { SEED_USERS, MASTER_DATA_SEED };
 
@@ -66,4 +66,8 @@ export async function seed() {
   // Chunk 4 equipment test data (spec §9–§11 examples) — same shared
   // helper as the auto-seed, so local and live seeds agree.
   seedEquipmentData(db, now);
+  // Chunk 5 inventory test data (spec §12 example: SAR 5,000 PPE purchase
+  // = SAR 5,000 expense + stock increase) — same shared helper as the
+  // auto-seed, so local and live seeds agree.
+  seedInventoryData(db, now);
 }

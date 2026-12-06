@@ -446,3 +446,138 @@ export function seedEquipmentData(db: SeedDatabase, now: string): void {
      VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?)`
   ).run(adv.id, v.id, adv.date, adv.amount, adv.reason, adv.reference, now, now);
 }
+
+// Chunk 5 inventory seed (spec §12).
+// One store ("Hail Store" — the name the live Stock page uses), three PPE
+// items with variants and re-issue intervals, three receipts, two issues
+// and one Good return, so the stock register, holdings and low-stock alert
+// all show real numbers from the seed:
+//   - Safety Shoes Size 43: received 20, issued 2, returned Good 1 →
+//     balance 19 (min. stock 10 — not low). The receipt is the spec §12
+//     example exactly: 20 × SAR 250 = SAR 5,000 PPE purchase = SAR 5,000
+//     expense (linked expense c-exp-inv-seed-1) + stock increase.
+//   - Safety Helmet White: received 10, issued 1 → balance 9 (min. 5).
+//   - Work Uniform L: received 5, issued 0 → balance 5, below the min.
+//     stock of 10 — the seeded low-stock row.
+//   - Holdings: EMP-0001 holds 1 × Safety Shoes Size 43 (issued 2,
+//     returned Good 1); EMP-0002 holds 1 × Safety Helmet White.
+// The three linked expenses add SAR 6,500 to the Chunk 3 expense baseline
+// (5 seed expenses → 8). Chunk 3's test assertions were updated for this.
+export const TEST_INVENTORY = {
+  store: { id: "c-store-seed-1", name: "Hail Store", location: "Hail" },
+  items: [
+    {
+      id: "c-item-seed-1", name: "Safety Shoes", category: "PPE", unit: "Pair",
+      description: "Steel-toe safety shoes", minStock: 10, reissueIntervalDays: 180,
+      variants: ["Size 42", "Size 43", "Size 44"],
+    },
+    {
+      id: "c-item-seed-2", name: "Safety Helmet", category: "PPE", unit: "Piece",
+      description: "Safety helmet, white", minStock: 5, reissueIntervalDays: 365,
+      variants: ["White"],
+    },
+    {
+      id: "c-item-seed-3", name: "Work Uniform", category: "PPE", unit: "Set",
+      description: "Work uniform set", minStock: 10, reissueIntervalDays: 120,
+      variants: ["M", "L", "XL"],
+    },
+  ],
+  receipts: [
+    { id: "c-invrec-seed-1", expenseId: "c-exp-inv-seed-1", item: "Safety Shoes", variant: "Size 43", date: "2026-12-02", quantity: 20, unitCost: 250, reference: "PO-2026-12-001" },
+    { id: "c-invrec-seed-2", expenseId: "c-exp-inv-seed-2", item: "Safety Helmet", variant: "White", date: "2026-12-03", quantity: 10, unitCost: 60, reference: "PO-2026-12-002" },
+    { id: "c-invrec-seed-3", expenseId: "c-exp-inv-seed-3", item: "Work Uniform", variant: "L", date: "2026-12-04", quantity: 5, unitCost: 180, reference: "PO-2026-12-003" },
+  ],
+  issues: [
+    { id: "c-inviss-seed-1", employeeCode: "EMP-0001", item: "Safety Shoes", variant: "Size 43", date: "2026-12-05", quantity: 2, remarks: "New joiner kit" },
+    { id: "c-inviss-seed-2", employeeCode: "EMP-0002", item: "Safety Helmet", variant: "White", date: "2026-12-07", quantity: 1, remarks: "Replacement helmet" },
+  ],
+  returns: [
+    { id: "c-invret-seed-1", employeeCode: "EMP-0001", item: "Safety Shoes", variant: "Size 43", date: "2026-12-06", quantity: 1, condition: "GOOD", remarks: "Wrong size exchanged" },
+  ],
+} as const;
+
+/**
+ * Seed the Chunk 5 inventory test data. Idempotent: runs only when no
+ * inventory item exists yet. Called by BOTH seed paths (lib/db.ts
+ * seedIfEmpty and lib/seed.ts), after seedEquipmentData, so local and
+ * live seeds agree — the same shared-source rule as Chunks 1–4.
+ */
+export function seedInventoryData(db: SeedDatabase, now: string): void {
+  const count = db.prepare("SELECT COUNT(*) AS n FROM inventory_items").get() as { n: number };
+  if (count.n > 0) return;
+  const company = db.prepare("SELECT id FROM companies WHERE name = 'TAICON'").get() as { id: string } | undefined;
+  if (!company) return;
+  const mvId = (type: string, label: string): string => {
+    const row = db.prepare("SELECT id FROM master_list_values WHERE type=? AND label=?").get(type, label) as { id: string } | undefined;
+    if (!row) throw new Error(`Seed master value missing: ${type} / ${label}`);
+    return row.id;
+  };
+  const s = TEST_INVENTORY.store;
+  db.prepare(
+    `INSERT OR IGNORE INTO inventory_stores (id, company_id, project_id, name, location, is_active, created_by_id, created_at, updated_at)
+     VALUES (?, ?, NULL, ?, ?, 1, NULL, ?, ?)`
+  ).run(s.id, company.id, s.name, s.location, now, now);
+  const itemIdByName = new Map<string, string>();
+  const variantIdByKey = new Map<string, string>();
+  for (const item of TEST_INVENTORY.items) {
+    db.prepare(
+      `INSERT OR IGNORE INTO inventory_items (id, company_id, name, category_id, unit_id, description, min_stock, reissue_interval_days, is_active, created_by_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, NULL, ?, ?)`
+    ).run(item.id, company.id, item.name, mvId("INVENTORY_CATEGORY", item.category), mvId("UNIT", item.unit), item.description, item.minStock, item.reissueIntervalDays, now, now);
+    itemIdByName.set(item.name, item.id);
+    item.variants.forEach((label, i) => {
+      const vid = `c-var-seed-${item.id.slice(-1)}-${i + 1}`;
+      db.prepare(
+        `INSERT OR IGNORE INTO item_variants (id, item_id, label, is_active, created_by_id, created_at, updated_at)
+         VALUES (?, ?, ?, 1, NULL, ?, ?)`
+      ).run(vid, item.id, label, now, now);
+      variantIdByKey.set(`${item.name}|${label}`, vid);
+    });
+  }
+  // Linked Chunk 3 expenses first (receipts reference them): one expense
+  // per receipt, Non-VAT, Bank Transfer, category Safety — the purchase is
+  // an expense immediately (spec §12).
+  const safetyCat = mvId("EXPENSE_CATEGORY", "Safety");
+  const bankMethod = mvId("PAYMENT_METHOD", "Bank Transfer");
+  for (const r of TEST_INVENTORY.receipts) {
+    const total = r.quantity * r.unitCost;
+    db.prepare(
+      `INSERT OR IGNORE INTO expenses (id, company_id, project_id, category_id, ga_category_id, is_g_and_a, expense_date,
+         tax_type, base_amount, vat_rate, vat_amount, total_amount, payment_method_id, petty_cash_allocation_id,
+         party, invoice_no, notes, receipt_file_id, created_by_id, created_at, updated_at)
+       VALUES (?, ?, NULL, ?, NULL, 0, ?, 'NON_VAT', ?, NULL, 0, ?, ?, NULL, ?, ?, ?, NULL, NULL, ?, ?)`
+    ).run(
+      r.expenseId, company.id, safetyCat, r.date, total, total, bankMethod,
+      `${r.item} supplier`, r.reference, `Inventory purchase — ${r.item} (${r.variant}) × ${r.quantity} received into Hail Store (seed)`, now, now
+    );
+    db.prepare(
+      `INSERT OR IGNORE INTO inventory_receipts (id, store_id, item_id, variant_id, receipt_date, quantity, unit_cost, total_cost, expense_id, reference, remarks, created_by_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Seed receipt — spec §12 example', NULL, ?, ?)`
+    ).run(
+      r.id, s.id, itemIdByName.get(r.item), variantIdByKey.get(`${r.item}|${r.variant}`),
+      r.date, r.quantity, r.unitCost, total, r.expenseId, r.reference, now, now
+    );
+  }
+  for (const iss of TEST_INVENTORY.issues) {
+    const emp = db.prepare("SELECT id FROM employees WHERE employee_code = ?").get(iss.employeeCode) as { id: string } | undefined;
+    if (!emp) continue;
+    db.prepare(
+      `INSERT OR IGNORE INTO inventory_issues (id, employee_id, store_id, item_id, variant_id, issue_date, quantity, remarks, early_issue, approved_by_id, approved_at, approval_note, deduction_id, created_by_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, NULL, NULL, NULL, NULL, ?, ?)`
+    ).run(
+      iss.id, emp.id, s.id, itemIdByName.get(iss.item), variantIdByKey.get(`${iss.item}|${iss.variant}`),
+      iss.date, iss.quantity, iss.remarks, now, now
+    );
+  }
+  for (const ret of TEST_INVENTORY.returns) {
+    const emp = db.prepare("SELECT id FROM employees WHERE employee_code = ?").get(ret.employeeCode) as { id: string } | undefined;
+    if (!emp) continue;
+    db.prepare(
+      `INSERT OR IGNORE INTO inventory_returns (id, employee_id, store_id, item_id, variant_id, return_date, quantity, condition, remarks, created_by_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`
+    ).run(
+      ret.id, emp.id, s.id, itemIdByName.get(ret.item), variantIdByKey.get(`${ret.item}|${ret.variant}`),
+      ret.date, ret.quantity, ret.condition, ret.remarks, now, now
+    );
+  }
+}
